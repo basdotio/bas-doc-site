@@ -430,6 +430,8 @@ If `cast` shows only a 4-byte error selector, match it against the ABIs in the `
 
 If `send_tx` prints `unexpected chain_id`, `unexpected value` or `unexpected to`, it did not send anything. Check that the contract variables hold the [published addresses](./contracts.md#deployed-addresses), then run the step again. Don't send a transaction that fails these checks.
 
+If `cast` reports `nonce too low` right after another transaction, the RPC node has not caught up with your previous transaction yet. This happens with public RPC endpoints that balance requests across several nodes, most often between the two transactions of the bond (step 2) or of the repayment (step 6). Nothing was sent. Wait a few seconds and run the same `send_tx` line again. Don't move on to the next step until the one before it shows `status 1 (success)`.
+
 ## Next steps
 
 - [How credit lines work](./concepts.md): roles, fees, raises, late repayment and the bond.
