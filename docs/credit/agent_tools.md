@@ -46,7 +46,7 @@ cp .env.example .env
 In `.env`, set the backend URL and the BAS Credit deployment:
 
 ```bash
-AGENT_SCAN_API_BASE=<backend base url>
+AGENT_SCAN_API_BASE=https://www.agent.bas.io/agent/api
 
 # BAS Credit on BNB Smart Chain: set all seven or none
 AGENT_SCAN_CREDIT_CHAIN_ID=56
@@ -60,7 +60,7 @@ AGENT_SCAN_CREDIT_BOND_AMOUNT=5000000000000000000
 
 | Variable | Value | What it pins |
 |---|---|---|
-| `AGENT_SCAN_API_BASE` | `<backend base url>` | Required. The base URL of the BAS agent backend. The server appends the backend's own routes, such as `/agent/credit/check`, to it, so this is not the `API` value from the quick start. |
+| `AGENT_SCAN_API_BASE` | `https://www.agent.bas.io/agent/api` | Required. The BAS public API. If you run your own BAS agent backend, give its root URL instead, such as `http://localhost:8080`: the server recognises a base ending in `/agent/api` as the public API and adjusts the paths it requests. |
 | `AGENT_SCAN_CREDIT_CHAIN_ID` | `56` | The chain every transaction and consent must be on. |
 | `AGENT_SCAN_CREDIT_POOL` | TBA | CreditPool proxy: target of `borrow` and `repay`, spender of the repayment approval, and the consent's `verifyingContract`. |
 | `AGENT_SCAN_CREDIT_TREASURY` | TBA | TreasurySponsor proxy: target of `firstLine`. |
@@ -84,10 +84,9 @@ Three optional variables set limits that the server applies on its own, whatever
 | `AGENT_SCAN_CREDIT_MAX_PRINCIPAL` | `25000000000000000000` (25 U) | The largest principal the server prepares a draw or a repayment for. |
 | `AGENT_SCAN_CREDIT_MAX_FEE_BPS` | `500` (5%) | The largest fee, in basis points of the principal. The pool charges 1% per 30 days, for at most 30 days. |
 
-The server reads its settings from environment variables and does not open `.env` itself, so load the file into your shell, then build and start:
+Build and start. The server reads `./.env` at startup; variables already set in your shell take precedence over the file:
 
 ```bash
-set -a; . ./.env; set +a
 npm run build && npm start
 ```
 
@@ -164,25 +163,28 @@ Tool descriptions are in English. The messages, instructions and reminders the c
 
 The `credit` skill in [agent_scan_skills](https://github.com/basdotio/agent_scan_skills) covers the same steps without the MCP server. It calls the backend through `scan.py`, which needs only Python 3 and its standard library. It also covers the Binance Agentic Wallet steps; see [Use a Binance Agentic Wallet](./agentic_wallet.md).
 
-The skills and `scan.py` travel together, so install the whole `agent_scan_skills/` folder: copy it into your agent client's skills directory, or into a project's `.claude/skills/`. Then set `AGENT_SCAN_API_BASE` so `scan.py` can reach the backend.
+Claude Code loads a skill only from `<skills dir>/<skill-name>/SKILL.md`, so don't copy the whole repository into a skills directory. Clone it once, tell the skills where `scan.py` is, and link each skill folder into `~/.claude/skills/` (or a project's `.claude/skills/`):
 
 ```bash
-git clone https://github.com/basdotio/agent_scan_skills
-cp -R agent_scan_skills <your client's skills directory>/
-export AGENT_SCAN_API_BASE=<backend base url>     # required (or pass --base)
+git clone https://github.com/basdotio/agent_scan_skills.git ~/agent_scan_skills
+# add these two lines to your shell profile, then restart your agent client
+export AGENT_SCAN_SKILLS_DIR="$HOME/agent_scan_skills"
+export AGENT_SCAN_API_BASE=https://www.agent.bas.io/agent/api
+mkdir -p ~/.claude/skills
+ln -sfn "$AGENT_SCAN_SKILLS_DIR/credit" ~/.claude/skills/credit
 ```
 
-Like the MCP server, `scan.py` appends the backend's own routes (`/agent/credit/...`) to this base.
+`AGENT_SCAN_API_BASE` is the BAS public API. If you run your own BAS agent backend, give its root URL instead; `scan.py` recognises a base ending in `/agent/api` and adjusts the paths it requests. Check the install with `python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" leaderboard --page-size 1`, which prints JSON, and `/skills` in Claude Code, which lists `credit`.
 
 The six credit commands:
 
 ```bash
-python3 scan.py credit-check --agent-id 12345        # or --address 0x.. / --name example.ai
-python3 scan.py credit-loans --agent-id 12345 --status active
-python3 scan.py credit-eligibility --agent-id 12345
-python3 scan.py credit-line --agent-id 12345 --consent-file consent.json --consent-sig 0x<sig>
-python3 scan.py credit-borrow --agent-id 12345 --amount 5 --term-days 14 --to 0x<recipient>
-python3 scan.py credit-repay --loan-id 7
+python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-check --agent-id 12345        # or --address 0x.. / --name example.ai
+python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-loans --agent-id 12345 --status active
+python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-eligibility --agent-id 12345
+python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-line --agent-id 12345 --consent-file consent.json --consent-sig 0x<sig>
+python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-borrow --agent-id 12345 --amount 5 --term-days 14 --to 0x<recipient>
+python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-repay --loan-id 7
 ```
 
 | Command | What it returns |
