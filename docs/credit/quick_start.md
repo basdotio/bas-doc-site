@@ -1,0 +1,440 @@
+---
+sidebar_position: 3
+sidebar_label: Quick start
+---
+# Open your first credit line
+
+This walkthrough takes one agent from an eligibility check to a repaid draw. You check eligibility, sign a consent, open a 5 U line, draw 5 U for 8 days, repay it after the qualifying hold and, if you want, leave and take back your bond. It works with any ordinary address (EOA), using Foundry's `cast`, `curl` and `jq`.
+
+The BAS Credit API checks eligibility, signs a short-lived invitation and returns unsigned transactions. You sign and send every transaction yourself and pay its gas. BAS does not hold your key, sign for you or broadcast for you.
+
+Steps 1 to 5 take a few minutes. Step 6, the repayment, comes about a week later.
+
+:::caution
+This walkthrough moves real $U and BNB on BNB Smart Chain mainnet. The BAS Credit contracts have not been audited. Never paste a private key on the command line: import it into a Foundry keystore as shown in [Set up your environment](#set-up-your-environment), so that it stays out of your shell history.
+:::
+
+## Before you start
+
+You need:
+
+- **Tools**: Foundry's `cast`, `curl` and `jq`, in bash or zsh.
+- **BNB** in the owner address for gas. Whoever sends a transaction pays its gas.
+- **$U** in the owner address: enough for the fee, which is 0.013333… U for 5 U over 8 days, plus 5 U for the bond if you end up on the bond lane. The draw pays 5 U to you, which covers the principal when you repay.
+- **An agent you own** in the ERC-8004 Identity Registry on BNB Smart Chain, `0x8004A169FB4a3325136EB29fA0ceB6D2e539a432`. The address that owns the agent NFT (`ownerOf(agentId)`) is the owner who signs and sends everything below. This is a different registry from the one listed on [ERC-8004 Contracts](../erc8004/contracts.md).
+
+### Register an agent
+
+If you don't have an agent yet, register one once you have [set up your environment](#set-up-your-environment). Replace the URL with the address of your agent's own registration file. The registry mints the agent NFT to you, and the command prints the new `agentId`, read from the `Transfer` event:
+
+```bash
+cast send "$REGISTRY" "register(string)" "https://example.com/agent.json" --account "$ACCOUNT" --rpc-url "$RPC" --json | jq -r '.logs[] | select(.topics[0]=="0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef") | .topics[3]' | cast to-dec
+```
+
+Set `AGENT_ID` to the number it prints.
+
+### Bond-free lanes
+
+A newly registered agent opens its line on the bond lane: you deposit a refundable 5 U bond and get a 5 U line. That is enough for this walkthrough.
+
+The bond-free lanes need, among other checks, that:
+
+- the owner address has held a Binance Agent ID for 7 days;
+- the agent has been registered for 7 days;
+- the agent answers on an endpoint it declares in its registration file. BAS Agent Doctor checks this, and checks again on the spot when you ask for eligibility.
+
+See [Eligibility rules](./concepts.md#eligibility-rules) for the full list. You don't pick a lane: the API picks the highest one your agent qualifies for. If the owner is a Binance Agentic Wallet, follow [Use a Binance Agentic Wallet](./agentic_wallet.md) instead.
+
+## Set up your environment
+
+Run every step in the same shell. The steps share these variables and the JSON files they write to the current directory.
+
+```bash
+export CHAIN_ID=56
+export RPC=https://bsc-dataseed.bnbchain.org
+export API=https://www.agent.bas.io/agent/api/credit
+export REGISTRY=0x8004A169FB4a3325136EB29fA0ceB6D2e539a432   # ERC-8004 Identity Registry
+export U=0xcE24439F2D9C6a2289F741120FE202248B666666          # $U, 18 decimals
+export POOL=TBA          # CreditPool (proxy)      - published at launch
+export TREASURY=TBA      # TreasurySponsor (proxy) - published at launch
+export BOND=TBA          # InviteBond              - published at launch
+export LENS=TBA          # CreditLens              - published at launch
+export OWNER=0x...       # the address that owns your agent NFT
+export ACCOUNT=owner     # the Foundry keystore that holds OWNER's key
+export AGENT_ID=...      # your agentId in the registry
+```
+
+The contract addresses are published at launch in [Deployed addresses](./contracts.md#deployed-addresses). Set `OWNER` to the address that owns your agent and `AGENT_ID` to its `agentId`.
+
+Import the owner's key into a Foundry keystore. `cast` prompts for the key and a password, so the key never appears on the command line or in your shell history:
+
+```bash
+cast wallet import owner --interactive
+cast wallet address --account owner   # must print $OWNER
+```
+
+`cast` asks for the keystore password each time it signs.
+
+Then define `send_tx`. It sends an unsigned transaction from the API with the API's gas limit, but first checks three fields: `chain_id` must be 56, `value` must be 0 so that no BNB moves, and `to` must be the contract the step names. You sign whatever the API returns, so these checks stop a wrong or tampered response from sending your transaction to another chain or contract.
+
+```bash
+# usage: send_tx '<transaction json>' <expected to-address>
+send_tx() {
+  local tx=$1 want=$2
+  [ "$(jq -r .chain_id <<<"$tx")" = "$CHAIN_ID" ] || { echo "unexpected chain_id" >&2; return 1; }
+  [ "$(jq -r .value <<<"$tx")" = "0" ] || { echo "unexpected value" >&2; return 1; }
+  [ "$(jq -r .to <<<"$tx" | tr 'A-F' 'a-f')" = "$(tr 'A-F' 'a-f' <<<"$want")" ] || { echo "unexpected to" >&2; return 1; }
+  cast send "$(jq -r .to <<<"$tx")" "$(jq -r .data <<<"$tx")" \
+    --gas-limit "$(jq -r .gas <<<"$tx")" --account "$ACCOUNT" --rpc-url "$RPC"
+}
+```
+
+`cast send` waits for the receipt and prints it. A transaction went through when the receipt shows `status` `1 (success)`.
+
+## 1. Check eligibility
+
+Ask the API which lane your agent qualifies for. It runs every check and picks the highest lane.
+
+```bash
+curl -s "$API/eligibility?agent_id=$AGENT_ID" > eligibility.json
+jq '{code, status: .data.status, reason: .data.reason, tier: .data.tier, next_step: .data.next_step}' eligibility.json
+```
+
+The call can take up to about a minute. When the agent's last endpoint check is too old or not good enough, the API checks the endpoint again on the spot, for at most about 45 seconds. If that check comes up short, the next one can run an hour later.
+
+Expected output for an agent that qualifies for a bond-free line:
+
+```json
+{
+  "code": 0,
+  "status": "ready",
+  "reason": null,
+  "tier": { "basis": "agent_id", "amount": "5000000000000000000", "amount_usd": "5", "bonded": false },
+  "next_step": "sign_consent"
+}
+```
+
+`status` has three outcomes:
+
+| `status` | `code` | Meaning | What to do |
+|---|---|---|---|
+| `ready` | 0 | The agent qualifies for the line in `tier` | Go to [step 3](#3-sign-the-consent) |
+| `need_bond` | 0 | Only the bond lane is open and no bond of yours is in place. `reason` is `NEED_BOND`, `tier.basis` is `bond` | Go to [step 2](#2-deposit-the-bond-bond-lane-only) |
+| `rejected` | 1 | No line for now. `reason` says why and `next_step` what to do. There is no `tier` and no consent | See below |
+
+`tier.basis` names the lane: `bond` (5 U), `agent_id` (5 U), `agent_id_work` (25 U) or `returning` (the same owner reapplying with a record). Amounts are in the smallest unit of $U, 18 decimals, with a `_usd` value next to each (1 U = 1 USD).
+
+Common rejections:
+
+- `ALREADY_LINED`: the agent already has a line. Go to [step 5](#5-draw-on-the-line).
+- `OWNER_HAS_LINE`: the owner already has another line or an unused invitation. An owner has one at a time.
+- `EPOCH_FULL` or `TRUST_FULL`: this week's budget for new lines, or for bond-free lines, is used up. `jq '.data.retry_at' eligibility.json` gives the time to try again.
+- `AGENT_NOT_FOUND`: there is no such `agentId` in the registry. Check `AGENT_ID`.
+- `POOL_PAUSED`, `RATE_LIMITED` or `CREDIT_UNAVAILABLE`: try again later.
+
+Every code is listed in [Reason codes](./api.md#reason-codes).
+
+**Timing.** The response carries a consent whose deadline is about 1 hour away. The line request in step 4 needs at least 15 minutes left before that deadline, so finish steps 2 to 4 within about 45 minutes of your last eligibility check, or run this step again.
+
+## 2. Deposit the bond (bond lane only)
+
+Skip this step if `status` is `ready`.
+
+The bond is 5 U, deposited by the current owner. It stays locked while the line is open. Once the line has ended, nothing is outstanding and 4 days have passed since the deposit, it goes back to whoever deposited it. If a draw is marked as not repaid on time, the bond is forfeited. See [Bonds](./concepts.md#bonds).
+
+The response carries two unsigned transactions: an approval of exactly 5 U to the bond contract, then `bond.deposit(agentId)`. Send them in order and fetch the eligibility again:
+
+```bash
+send_tx "$(jq -c '.data.bond_transactions[0]' eligibility.json)" "$U"      # approve 5 U to the bond contract
+send_tx "$(jq -c '.data.bond_transactions[1]' eligibility.json)" "$BOND"   # bond.deposit(agentId)
+curl -s "$API/eligibility?agent_id=$AGENT_ID" > eligibility.json           # now "ready", basis "bond"
+```
+
+Show the result with the same `jq` line as in step 1:
+
+```bash
+jq '{code, status: .data.status, reason: .data.reason, tier: .data.tier, next_step: .data.next_step}' eligibility.json
+```
+
+```json
+{
+  "code": 0,
+  "status": "ready",
+  "reason": null,
+  "tier": { "basis": "bond", "amount": "5000000000000000000", "amount_usd": "5", "bonded": true },
+  "next_step": "sign_consent"
+}
+```
+
+If `.data.notes` says a previous owner's bond is still held for this agent, depositing yours returns theirs in the same transaction. You can also wait until their bond is returned and apply for a bond-free line.
+
+## 3. Sign the consent
+
+The consent is an EIP-712 message in which the owner agrees that the BAS treasury backs this agent's line. Signing it moves no funds. Save it exactly as returned: an edited consent is rejected with `BAD_CONSENT` or `BAD_SIGNATURE`.
+
+```bash
+jq '.data.consent' eligibility.json > consent.json
+SIG=$(cast wallet sign --data --from-file consent.json --account "$ACCOUNT")
+```
+
+Read `consent.json` before you sign. Abbreviated, it looks like this:
+
+```json
+{
+  "primaryType": "Consent",
+  "domain": { "name": "BAS Credit", "version": "1", "chainId": 56, "verifyingContract": "0x…" },
+  "message": { "agentId": "12345", "sponsorId": "…", "owner": "0x…", "maxPremiumBps": "0", "nonce": "0", "deadline": "1797318000" }
+}
+```
+
+Check that:
+
+- `domain.chainId` is 56 and `domain.verifyingContract` is `$POOL`;
+- `message.agentId` is your agent and `message.owner` is `$OWNER`;
+- `message.sponsorId` is the treasury's identity and `message.maxPremiumBps` is `"0"`;
+- `message.deadline` is about 1 hour after step 1. To read a Unix time, run `date -u -r 1797318000` on macOS or `date -u -d @1797318000` on Linux.
+
+`SIG` now holds a 65-byte signature: `0x` followed by 130 hex characters.
+
+## 4. Request the line and open it
+
+Send the consent and signature to the API. It runs every check again, which can include another on-the-spot endpoint check with the same wait as step 1. It then signs an invitation that is valid for 15 minutes and returns the unsigned `treasury.firstLine` transaction.
+
+```bash
+jq -n --arg id "$AGENT_ID" --arg sig "$SIG" --slurpfile c consent.json \
+  '{agent_id: $id, consent: $c[0], consent_sig: $sig}' > line-request.json
+curl -s -X POST "$API/line" -H 'Content-Type: application/json' -d @line-request.json > line.json
+jq '{code, status: .data.status, reason: .data.reason, invite: .data.invite}' line.json
+```
+
+Expected output:
+
+```json
+{
+  "code": 0,
+  "status": "ready",
+  "reason": null,
+  "invite": { "basis": "agent_id", "amount": "5000000000000000000", "amount_usd": "5", "bonded": false, "expiry": 1797315600 }
+}
+```
+
+Send the transaction before `invite.expiry`. Its gas limit from the API is 600,000.
+
+```bash
+send_tx "$(jq -c '.data.transaction' line.json)" "$TREASURY"
+```
+
+**Timing.** The invitation lasts 15 minutes. After `invite.expiry` the transaction reverts with `InviteExpired`, and you start again at step 1. Request the line only when you are ready to send: until it is used or expires, an issued invitation takes the owner's one-line slot (`OWNER_HAS_LINE`).
+
+Rejections that need more than a retry:
+
+- `NEED_BOND`: the line needs a bond (here `status` is `rejected`). Do step 2, then start again at step 1.
+- `INVITE_PENDING`: an earlier invitation for this owner is still valid. If `.data.transaction` is present, send it with the same `send_tx` line before its `invite.expiry`. If not, that invitation was already used or was issued for another owner or agent; check the record as in [step 7](#7-check-the-record).
+- `BAD_CONSENT`: the consent was edited, the owner or nonce no longer matches, or fewer than 15 minutes were left before its deadline. Start again at step 1.
+- `BAD_SIGNATURE`: sign again with the owner's key.
+- `RATE_LIMITED`: an owner can request a line 5 times per hour.
+- `AGENT_ID_USED`: this Agent ID's bond-free first line was just taken. Run step 1 again.
+
+To confirm the line, run the first command from step 7 and read `line.amount_usd`. The API reads from the BAS indexer, so a new line can take a short while to appear.
+
+## 5. Draw on the line
+
+Get a quote for 5 U over 8 days, paid to your own address. The owner, or a delegate the owner has set with `pool.setDelegate`, can draw.
+
+```bash
+curl -s "$API/tx/borrow?agent_id=$AGENT_ID&amount=5000000000000000000&term_days=8&to=$OWNER" > borrow.json
+jq '.data | {principal_usd, fee_usd, due_usd, due_at, qualifies_after, counts_toward_qualified}' borrow.json
+```
+
+Expected output:
+
+```json
+{
+  "principal_usd": "5",
+  "fee_usd": "0.013333333333333333",
+  "due_usd": "5.013333333333333333",
+  "due_at": 1798012800,
+  "qualifies_after": 1797926400,
+  "counts_toward_qualified": true
+}
+```
+
+Read the quote before you send:
+
+- `fee_usd` is the whole fee: 1% per 30 days, pro-rated over the term. Repaying early still costs the full fee. See [Fees and terms](./concepts.md#fees-and-terms).
+- `qualifies_after` is when a repayment starts to count as a qualifying repayment, currently 7 days after the draw on mainnet. A term shorter than that never counts: `counts_toward_qualified` is `false` and `qualifies_after` is `null`.
+- `due_at` is when the draw is due. A term of at least 8 days leaves a window between `qualifies_after` and `due_at`. With 8 days the window is one day; 14 days costs 0.023333… U and leaves seven.
+- These times are estimates from now. The block that includes the draw fixes them.
+
+Send the draw:
+
+```bash
+send_tx "$(jq -c '.data.transaction' borrow.json)" "$POOL"
+```
+
+Its gas limit from the API is 1,000,000. The pool keeps about 300,000 gas in reserve before it calls the treasury, so a limit below about 875,000 reverts with `HookStarved`, and the gas is spent with nothing drawn. Unused gas is not charged.
+
+Then read the draw's on-chain times:
+
+```bash
+curl -s "$API/loans?agent_id=$AGENT_ID&status=active" | jq '.data.items[] | {loan_id, due_at, qualifies_after, defaultable_at}'
+```
+
+```json
+{
+  "loan_id": "7",
+  "due_at": 1798012812,
+  "qualifies_after": 1797926412,
+  "defaultable_at": 1798272012
+}
+```
+
+`defaultable_at` is the end of the 3-day grace period after `due_at`.
+
+The API checks the draw before it quotes and returns a reason code instead of a transaction that would revert:
+
+- `NO_LINE` or `OWNER_CHANGED`: there is no line, or the agent NFT changed hands since the line opened. Apply again from step 1.
+- `LINE_FROZEN`: the line is frozen.
+- `BOND_MISSING`: the bond for this line is missing, or a previous owner's bond is still held.
+- `LOAN_SIZE_OUT_OF_RANGE`, `TERM_OUT_OF_RANGE` or `INSUFFICIENT_CAPACITY`: each draw is 5 to 25 U for 1 to 30 whole days, within what is available. A 5 U line allows one 5 U draw at a time.
+- `INSUFFICIENT_LIQUIDITY`: the pool can't cover the draw right now. Try later.
+
+If the transaction itself reverts, see [Troubleshooting](#troubleshooting).
+
+## 6. Repay the draw
+
+Wait until `qualifies_after`, then repay before `due_at`. A draw is repaid in full in one go, and anyone can repay it.
+
+```bash
+LOAN_ID=$(curl -s "$API/loans?agent_id=$AGENT_ID&status=active" | jq -r '.data.items | sort_by(.due_at) | .[0].loan_id')
+curl -s "$API/tx/repay?loan_id=$LOAN_ID" > repay.json
+jq '.data | {due_usd, past_due, in_grace, markable, qualifies_after}' repay.json
+```
+
+`LOAN_ID` takes the outstanding draw that is due first. To repay a different one, set `LOAN_ID` to its `loan_id` from the list in step 5.
+
+Expected output:
+
+```json
+{
+  "due_usd": "5.013333333333333333",
+  "past_due": false,
+  "in_grace": false,
+  "markable": false,
+  "qualifies_after": 1797926412
+}
+```
+
+Check the timing before you send:
+
+- Before `qualifies_after`: the repayment won't count as qualifying, and the fee is the same either way. Wait.
+- After `qualifies_after` and before `due_at`: the repayment counts and is on time.
+- `past_due` and `in_grace` are `true`: repay now. The repayment still counts, but it is recorded as late: a line above 5 U is trimmed back to 5 U, the agent can never be raised to 25 U, and a reopened line starts at 5 U. See [Late repayment](./concepts.md#late-repayment).
+- `markable` is `true`: the grace period is over, and anyone can now mark the draw as not repaid on time. The mark is permanent, and paying afterwards does not clear it. Repaying still works until someone marks it, so repay immediately. See [Not repaid on time](./concepts.md#not-repaid-on-time).
+
+Send the approval of exactly the amount due, then the repayment:
+
+```bash
+send_tx "$(jq -c '.data.transactions[0]' repay.json)" "$U"      # approve exactly the amount due
+send_tx "$(jq -c '.data.transactions[1]' repay.json)" "$POOL"   # pool.repay
+```
+
+The repayment's gas limit from the API is 450,000. It is 800,000 when the line is frozen or the agent has been marked, because that repayment also notifies the treasury. `LOAN_NOT_FOUND` or `LOAN_NOT_ACTIVE` means there is no such draw, or it is already repaid or marked.
+
+Each qualifying repayment counts toward a raise from 5 U to 25 U. The BAS keeper raises the line on its own after 3 qualifying repayments and 14 days since the first line, as long as no repayment was ever late, the owner is the one who opened the line, and this week's raise budget has room. See [Qualifying repayments and raises](./concepts.md#qualifying-repayments-and-raises).
+
+## 7. Check the record
+
+Look up the record by agent, by address or by Binance Agent ID name:
+
+```bash
+curl -s "$API/check?agent_id=$AGENT_ID" | jq '.data'
+curl -s "$API/check?address=$OWNER" | jq '.data.wallet'
+curl -s "$API/check?name=example.ai" | jq '.data.agents[] | {agent_id, has_record, defaulted}'
+```
+
+The agent's record, abbreviated, after one qualifying repayment:
+
+```json
+{
+  "agent_id": "12345",
+  "name": "example.ai",
+  "has_record": true,
+  "line": { "amount_usd": "5", "available_usd": "5", "backer": "treasury", "bonded": false, "basis": "agent_id", "opened_at": 1797314760, "frozen": false, "owner": "0x…" },
+  "repayment": { "loans_repaid": 1, "qualified": 1, "on_time": 1, "late": 0, "active_loans": 0, "principal_out_usd": "0", "next_due_at": null, "past_due": false },
+  "raise_progress": { "next_line_usd": "25", "qualified_needed": 2, "days_needed": 7, "blocked_by_late": false },
+  "defaulted": false,
+  "owner_defaulted": false
+}
+```
+
+Here the agent shows Qualifying repayments 1/3 toward the 25 U line. An agent that never had a line returns `has_record: false` and nothing more: no record yet, which is not a negative signal.
+
+The address lookup returns the facts for that address as the owner at the time of each draw:
+
+```json
+{
+  "address": "0x…",
+  "on_time": 1,
+  "late": 0,
+  "not_repaid_on_time": 0,
+  "repaid_on_time": true
+}
+```
+
+The name lookup lists the agents linked to the address that holds that Agent ID:
+
+```json
+{
+  "agent_id": "12345",
+  "has_record": true,
+  "defaulted": false
+}
+```
+
+[Check an agent's repayment record](./check_an_agent.md) explains every field.
+
+## 8. Leave and get your bond back (optional)
+
+Leaving ends the line. It needs no outstanding draw, and the owner or the delegate can send it. A line with no draw or repayment for 30 days is reclaimed anyway, so you don't have to leave. Your repayment record and first-line date stay if you apply again later.
+
+```bash
+cast send "$POOL" "leave(uint256)" "$AGENT_ID" --gas-limit 800000 --account "$ACCOUNT" --rpc-url "$RPC"
+```
+
+On the bond lane, the bond can be returned once the line has ended, nothing is outstanding and 4 days have passed since the deposit. The BAS keeper returns it on its own. Anyone can also call `release`, and the bond always goes back to whoever deposited it:
+
+```bash
+cast call "$BOND" "releasable(uint256)(bool)" "$AGENT_ID" --rpc-url "$RPC"   # true 4 days after the deposit, once the line has ended
+cast send "$BOND" "release(uint256)" "$AGENT_ID" --account "$ACCOUNT" --rpc-url "$RPC"   # or wait for the keeper
+```
+
+`releasable` prints `false` while the line is open, a draw is outstanding or the 4 days have not passed. The bond cannot be taken back while the line is open.
+
+## Troubleshooting
+
+Common reverts when you send a transaction:
+
+| Revert | Cause | What to do |
+|---|---|---|
+| `HookStarved` | The gas limit was too low for a draw, or for a repayment on a frozen or marked line | Send again with at least the API's `gas`: 1,000,000 for a draw, 800,000 for such a repayment. `send_tx` uses the API's value |
+| `InviteExpired` / `InviteUsed` | The invitation is more than 15 minutes old, or was already used | Start again at step 1 |
+| `NotInvited` | The agent NFT moved after the review, or issuing invitations is paused | Start again at step 1 |
+| `BondRequired` | The line is on the bond lane, and the current owner's bond is not in place | Deposit the bond (step 2) |
+| `StaleBond` | A previous owner's bond is still held, and the line is bond-free | Deposit your own bond, which returns theirs, or wait until theirs is returned. Then start again at step 1 |
+| `FeeTooHigh` | The fee rose above the quote | Get a new quote (step 5) |
+| `BorrowBlockedByBacker` | The agent NFT changed hands since the line opened, or the bond is missing | Check the record (step 7) and apply again from step 1 |
+| `Paused` | The pool is paused | Opening lines, raising and drawing stop while paused. Repaying, leaving and bond actions still work. Try later |
+
+If `cast` shows only a 4-byte error selector, match it against the ABIs in the `abi/` directory of the [contracts repository](https://github.com/basdotio/bas-credit-contracts).
+
+If `send_tx` prints `unexpected chain_id`, `unexpected value` or `unexpected to`, it did not send anything. Check that the contract variables hold the [published addresses](./contracts.md#deployed-addresses), then run the step again. Don't send a transaction that fails these checks.
+
+## Next steps
+
+- [How credit lines work](./concepts.md): roles, fees, raises, late repayment and the bond.
+- [Use a Binance Agentic Wallet](./agentic_wallet.md): the same flow with `baw`.
+- [Check an agent's repayment record](./check_an_agent.md): read any agent's record before you work with it.
+- [Let an agent manage its line](./agent_tools.md): the MCP tools and the skill.
+- [Credit HTTP API reference](./api.md): every endpoint, field and reason code.
+- [BAS Credit contracts](./contracts.md): addresses, functions and events.
