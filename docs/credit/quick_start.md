@@ -239,7 +239,7 @@ To confirm the line, run the first command from step 7 and read `line.amount_usd
 
 ## 5. Draw on the line
 
-Get a quote for 5 U over 8 days, paid to your own address. The owner, or a delegate the owner has set with `pool.setDelegate`, can draw.
+Get a quote for 5 U over 8 days, paid to your own address. The owner, or a [delegate](#set-a-delegate-optional) the owner has set, can draw.
 
 ```bash
 curl -s "$API/tx/borrow?agent_id=$AGENT_ID&amount=5000000000000000000&term_days=8&to=$OWNER" > borrow.json
@@ -301,6 +301,30 @@ The API checks the draw before it quotes and returns a reason code instead of a 
 
 If the transaction itself reverts, see [Troubleshooting](#troubleshooting).
 
+### Set a delegate (optional)
+
+A delegate is one other address, such as a hot wallet that your agent uses, that can draw on this agent's line and leave it. Only the owner can set it, and the delegate itself cannot sign the consent or set a delegate. An agent has one delegate at a time: setting a new one replaces the old one, and the delegate lapses when the agent NFT changes hands. A delegate is not needed for repayments, because anyone can repay.
+
+```bash
+DELEGATE=0x...   # the one hot wallet that may draw and leave for this agent
+curl -s "$API/tx/delegate?agent_id=$AGENT_ID&delegate=$DELEGATE" > delegate.json
+jq '.data | {owner, current_delegate, delegate, clears}' delegate.json
+```
+
+Check that `owner` is `$OWNER`, the only address that can send this transaction, and that `delegate` is the address you mean. `current_delegate` is the delegate that can act now, empty when there is none. Then send it. Its gas limit from the API is 150,000.
+
+```bash
+send_tx "$(jq -c '.data.transaction' delegate.json)" "$POOL"   # pool.setDelegate
+```
+
+To remove the delegate later, fetch the same transaction with the zero address, check that `clears` is `true`, and send it with the same `send_tx` line:
+
+```bash
+curl -s "$API/tx/delegate?agent_id=$AGENT_ID&delegate=0x0000000000000000000000000000000000000000" > delegate.json   # remove it
+```
+
+`DELEGATE_IS_OWNER` means you gave the owner's own address, which can act anyway. `DELEGATE_UNCHANGED` means that address is already the delegate, or there is no delegate to remove. The delegate sends its draws, and a leave, with the same `send_tx`, with `ACCOUNT` set to a keystore that holds the delegate's key.
+
 ## 6. Repay the draw
 
 Wait until `qualifies_after`, then repay before `due_at`. A draw is repaid in full in one go, and anyone can repay it.
@@ -348,7 +372,7 @@ Each qualifying repayment counts toward a raise from 5 U to 25 U. The BAS keeper
 Look up the record by agent, by address or by Binance Agent ID name:
 
 ```bash
-curl -s "$API/check?agent_id=$AGENT_ID" | jq '.data'
+curl -s "$API/check?agent_id=$AGENT_ID" | jq '.data | del(.score_onchain)'
 curl -s "$API/check?address=$OWNER" | jq '.data.wallet'
 curl -s "$API/check?name=example.ai" | jq '.data.agents[] | {agent_id, has_record, defaulted}'
 ```
@@ -396,11 +420,38 @@ The name lookup lists the agents linked to the address that holds that Agent ID:
 
 ## 8. Leave and get your bond back (optional)
 
-Leaving ends the line. It needs no outstanding draw, and the owner or the delegate can send it. A line with no draw or repayment for 30 days is reclaimed anyway, so you don't have to leave. Your repayment record and first-line date stay if you apply again later.
+Leaving ends the line: the whole line goes back to the treasury. It needs no outstanding draw, and the owner or the delegate can send it. You can't undo it: to use BAS Credit again, you apply from step 1 with a new consent and a new invitation. A line with no draw or repayment for 30 days is reclaimed anyway, so you don't have to leave. Your repayment record and first-line date stay if you apply again later.
+
+Get the unsigned `pool.leave` transaction:
 
 ```bash
-cast send "$POOL" "leave(uint256)" "$AGENT_ID" --gas-limit 800000 --account "$ACCOUNT" --rpc-url "$RPC"
+curl -s "$API/tx/leave?agent_id=$AGENT_ID" > leave.json
+jq '.data | {line_usd, frozen, bond}' leave.json
 ```
+
+Expected output on the bond lane:
+
+```json
+{
+  "line_usd": "5",
+  "frozen": false,
+  "bond": { "depositor": "0x…", "amount": "5000000000000000000", "amount_usd": "5", "releasable_after": 1797660240 }
+}
+```
+
+- `line_usd` is the line that goes back to the treasury.
+- `frozen` is `true` if the multisig has frozen the line. See [Pause and governance](./concepts.md#pause-and-governance).
+- `bond` is `null` on a bond-free line. On the bond lane, `depositor` is the address the bond goes back to: the one that deposited it, which may not be the current owner. `amount` and `amount_usd` are the bond, and `releasable_after` is the earliest time it can come back, 4 days after the deposit.
+
+The API checks the line first. `LOAN_OPEN` means a draw is still outstanding: repay it as in step 6, then leave. `NO_LINE` means the agent has no line to leave.
+
+Send the transaction:
+
+```bash
+send_tx "$(jq -c '.data.transaction' leave.json)" "$POOL"   # pool.leave
+```
+
+Its gas limit from the API is 600,000. Leaving hands the line back to the treasury, and the pool keeps about 300,000 gas in reserve before it notifies the treasury, so a limit below about 412,000 reverts with `HookStarved`. Unused gas is not charged.
 
 On the bond lane, the bond can be returned once the line has ended, nothing is outstanding and 4 days have passed since the deposit. The BAS keeper returns it on its own. Anyone can also call `release`, and the bond always goes back to whoever deposited it:
 
@@ -417,13 +468,15 @@ Common reverts when you send a transaction:
 
 | Revert | Cause | What to do |
 |---|---|---|
-| `HookStarved` | The gas limit was too low for a draw, or for a repayment on a frozen or marked line | Send again with at least the API's `gas`: 1,000,000 for a draw, 800,000 for such a repayment. `send_tx` uses the API's value |
+| `HookStarved` | The gas limit was too low for a draw, for leaving, or for a repayment on a frozen or marked line | Send again with at least the API's `gas`: 1,000,000 for a draw, 600,000 for leaving, 800,000 for such a repayment. `send_tx` uses the API's value |
 | `InviteExpired` / `InviteUsed` | The invitation is more than 15 minutes old, or was already used | Start again at step 1 |
 | `NotInvited` | The agent NFT moved after the review, or issuing invitations is paused | Start again at step 1 |
 | `BondRequired` | The line is on the bond lane, and the current owner's bond is not in place | Deposit the bond (step 2) |
 | `StaleBond` | A previous owner's bond is still held, and the line is bond-free | Deposit your own bond, which returns theirs, or wait until theirs is returned. Then start again at step 1 |
 | `FeeTooHigh` | The fee rose above the quote | Get a new quote (step 5) |
 | `BorrowBlockedByBacker` | The agent NFT changed hands since the line opened, or the bond is missing | Check the record (step 7) and apply again from step 1 |
+| `NotController` | The sender of a draw or of `leave` is neither the agent's owner nor its current delegate | Send it from the owner, or from the delegate (see [Set a delegate](#set-a-delegate-optional)) |
+| `NotOwnerOf` | The sender of `setDelegate` is not the agent's owner | Send it from the owner |
 | `Paused` | The pool is paused | Opening lines, raising and drawing stop while paused. Repaying, leaving and bond actions still work. Try later |
 
 If `cast` shows only a 4-byte error selector, match it against the ABIs in the `abi/` directory of the [contracts repository](https://github.com/basdotio/bas-credit-contracts).

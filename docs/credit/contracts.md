@@ -100,9 +100,20 @@ function getParams() external view returns (Params memory);
 - `getParams` returns the pool parameters. See [Parameters](#parameters).
 
 ```bash
-cast send "$POOL" "leave(uint256)" "$AGENT_ID" --gas-limit 800000 --account "$ACCOUNT" --rpc-url "$RPC"
 cast call "$POOL" "ownerDefaults(address)(uint256)" "$OWNER" --rpc-url "$RPC"          # >0 means this owner was marked
 ```
+
+To leave, take the `leave` transaction from [`GET /tx/leave`](./api.md#get-txleave), which fills in the gas limit, and send it with the `send_tx` helper from the [quick start](./quick_start.md). The last two lines get a bond back once the line has ended:
+
+```bash
+curl -s "$API/tx/leave?agent_id=$AGENT_ID" > leave.json
+jq '.data | {line_usd, frozen, bond}' leave.json
+send_tx "$(jq -c '.data.transaction' leave.json)" "$POOL"   # pool.leave
+cast call "$BOND" "releasable(uint256)(bool)" "$AGENT_ID" --rpc-url "$RPC"   # true 4 days after the deposit, once the line has ended
+cast send "$BOND" "release(uint256)" "$AGENT_ID" --account "$ACCOUNT" --rpc-url "$RPC"   # or wait for the keeper
+```
+
+To set or remove a delegate, take the `setDelegate` transaction from [`GET /tx/delegate`](./api.md#get-txdelegate) and send it from the owner's address the same way.
 
 The pool also has functions for depositors and sponsors, such as `deposit`, `withdraw`, `enrollRoot` and `vouchWithConsent`. Deposits are limited to an allowlist that holds only the TreasurySponsor proxy, so this page does not cover them. They are in the ABI.
 
@@ -228,7 +239,7 @@ function reclaim(uint256 id) external returns (uint256 amount);
   - The pool then checks the consent: the owner in it is the current NFT holder and signed it, with the right nonce and before its deadline.
   - Records `lineOwner` and `lineBonded`. Emits `Invited` and `FirstLine`, and the pool emits `SponsorChanged`, `PremiumSet` and `Vouched`.
 - `agentId` is the treasury's identity. It is the `sponsorId` in every consent.
-- `lineOwner(id)` is the owner who consented to the line. Draws on the line work only while this address holds the agent NFT, from the address itself or its delegate.
+- `lineOwner(id)` is the owner who consented to the line. Draws on the line work only while this address holds the agent NFT, from the address itself or its delegate. After the line ends it still returns the last line owner, so read it together with `lens.available(id)` or the `line` of `creditReport`: it means something only while a line is open.
 - `lineBonded(id)` is `true` when the line was opened on the bond lane.
 - `eligibleForRaise(id)` says whether a raise to 25 U passes the record checks now: a treasury line above 0 and below 25 U; the agent never marked and not frozen; at least 3 qualifying repayments; 14 days since its first line; an internal check on repayment history, which is already met whenever these conditions are; and the current NFT holder is the line owner and has never been marked. A raise also needs room in the weekly raise budget and free treasury stake. The keeper also checks off-chain that the agent has never repaid late.
 - `reclaimableAt(id)` is when `reclaim` will succeed if nothing else happens: 30 days after the latest of the line's opening or raise, the last draw and the last repayment. It is 0 when there is nothing to reclaim or a draw is outstanding.
@@ -481,7 +492,8 @@ You pay only for the gas a transaction uses, so these limits are generous. The H
 | `pool.repay` | 450,000; 800,000 when the line is frozen or the agent has been marked |
 | `$U.approve` | 100,000 |
 | `bond.deposit` | 350,000 |
-| `pool.leave` | 800,000 |
+| `pool.leave` | 600,000; below about 412,000 it reverts with `HookStarved` |
+| `pool.setDelegate` | 150,000 |
 
 Calls that notify the treasury, such as `borrow`, `leave` and a repayment that ends a frozen line, need far more limit than they use: the pool requires about 300,000 gas to be left before each call to the treasury and reverts with `HookStarved` otherwise.
 

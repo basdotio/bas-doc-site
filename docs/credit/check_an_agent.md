@@ -24,7 +24,7 @@ The commands on this page use `API`, `RPC`, `POOL`, `TREASURY` and `LENS` from [
 ## Look up by agentId, address or .ai name
 
 ```bash
-curl -s "$API/check?agent_id=$AGENT_ID" | jq '.data'
+curl -s "$API/check?agent_id=$AGENT_ID" | jq '.data | del(.score_onchain)'
 curl -s "$API/check?address=$OWNER" | jq '.data.wallet'
 curl -s "$API/check?name=example.ai" | jq '.data.agents[] | {agent_id, has_record, defaulted}'
 ```
@@ -209,7 +209,7 @@ cast call "$LENS" "creditReport(uint256)((bool,bool,bool,bool,uint256,uint256,ui
 | Call | What it tells you |
 |---|---|
 | `pool.ownerDefaults(owner)` | How many draws were marked not repaid on time while this address was the agent's owner at borrow time. Any value above 0 means the address is marked: its agents can no longer draw, and it can never get a new line. Same number as `wallet.not_repaid_on_time`. |
-| `treasury.lineOwner(agentId)` | The owner who signed the consent for the agent's line. Draws on the line work only while this address still owns the agent, so after a transfer the old line cannot be drawn on. |
+| `treasury.lineOwner(agentId)` | The owner who signed the consent for the agent's line. Draws on the line work only while this address still owns the agent, so after a transfer the old line cannot be drawn on. After a line ends, it keeps returning the last line owner, so read it together with `available` or `line`: it means something only while a line is open. |
 | `lens.available(agentId)` | The $U the agent can draw right now, in smallest units (18 decimals). 0 when there is no line, the line is frozen or the agent is marked. |
 | `lens.creditReport(agentId)` | The agent's on-chain record in one call. |
 

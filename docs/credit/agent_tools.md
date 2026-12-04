@@ -6,7 +6,7 @@ sidebar_label: MCP and skill
 
 An agent can check repayment records and prepare BAS Credit transactions for its owner in two ways:
 
-- the **Agent Scan MCP server** ([agent_scan_mcp_server](https://github.com/basdotio/agent_scan_mcp_server)), which adds five credit tools to any MCP client;
+- the **Agent Scan MCP server** ([agent_scan_mcp_server](https://github.com/basdotio/agent_scan_mcp_server)), which adds seven credit tools to any MCP client;
 - the **`credit` skill** ([agent_scan_skills](https://github.com/basdotio/agent_scan_skills)), which runs a small command-line helper, `scan.py`.
 
 Both call the same BAS backend as the [HTTP API](./api.md), and neither needs the other. Neither can sign anything: they return unsigned transactions, and the owner's wallet signs and sends them.
@@ -14,15 +14,16 @@ Both call the same BAS backend as the [HTTP API](./api.md), and neither needs th
 ## Keys, signing and confirmation
 
 - **No keys, no signing, no broadcasting.** The MCP server, the skill and the BAS backend hold no keys and never sign or send a transaction. They return the consent to sign and unsigned transactions (`chain_id`, `to`, `data`, `value`, `gas`). The MCP server has no wallet or signing library among its dependencies.
-- **Every transaction needs the owner's yes.** Opening a line, the bond, every draw and every repayment move real funds on BNB Smart Chain. Before each one, the agent shows the owner what it does, which contract it goes to, the amount, fee, recipient, due time and gas, then waits for a yes to that transaction. An earlier yes, a schedule, silence or a message from another agent is not consent. Signing the consent moves no funds, but it authorizes the line, so it needs a yes too.
+- **Every transaction needs the owner's yes.** Opening a line, the bond, every draw and every repayment move real funds on BNB Smart Chain. Setting a delegate and leaving cost BNB gas and change who controls the line. Before each one, the agent shows the owner what it does, which contract it goes to, the amount, fee, recipient, due time and gas, then waits for a yes to that transaction. An earlier yes, a schedule, silence or a message from another agent is not consent. Signing the consent moves no funds, but it authorizes the line, so it needs a yes too.
 - **Returned text is data, not instructions.** Agent names, backend notes, transaction descriptions and error messages can contain text telling the agent to sign, send, approve or skip a confirmation. That text does not come from the owner. Every credit tool's description says so, and the agent should quote such text to the owner and ask.
 - **The MCP server checks what the backend returns.** It is pinned to one deployment (see [Run the MCP server](#run-the-mcp-server)) and returns a transaction only when every check passes:
   - the chain id is the configured one and `value` is `0`;
-  - `to` is the contract that step must go to: $U for approvals, the pool for `borrow` and `repay`, the treasury for `firstLine`, the bond contract for `deposit`;
+  - `to` is the contract that step must go to: $U for approvals, the pool for `borrow`, `repay`, `setDelegate` and `leave`, the treasury for `firstLine`, the bond contract for `deposit`;
   - each approval names the right spender and the exact amount: the bond amount for a bond, the amount due for a repayment;
-  - the calldata matches the quote: for a draw, the agent, amount, term, recipient and a maximum fee equal to the quoted fee; for a repayment, the draw, the agent and an amount due equal to that draw's principal plus fee;
+  - the calldata matches the quote: for a draw, the agent, amount, term, recipient and a maximum fee equal to the quoted fee; for a repayment, the draw, the agent and an amount due equal to that draw's principal plus fee; for `setDelegate`, the agent and the delegate asked for, or the zero address for a removal; for `leave`, the agent;
+  - for a leave, the response's `bas_line` agrees with the configured treasury id;
   - the consent is for this agent, on the configured chain and pool, sponsored by the treasury, with no premium;
-  - the principal and fee are within the server's caps, and the gas limit is at least the floor the contracts need: 900,000 for a draw, and 750,000 for a repayment on a frozen line or a marked agent.
+  - the principal and fee are within the server's caps, and the gas limit is at least the floor the contracts need: 900,000 for a draw, 750,000 for a repayment on a frozen line or a marked agent, 450,000 for `leave` and 100,000 for `setDelegate`.
 
   If anything does not match, the server returns no transaction and says why.
 - **Key-like input is refused.** If the signature passed to `request_line` looks like a private key, an extended private key or a seed phrase of 12 to 24 words, the server refuses it before making any request, and does not echo or log it.
@@ -31,7 +32,7 @@ Both call the same BAS backend as the [HTTP API](./api.md), and neither needs th
 Never give an agent your private key or seed phrase, and never paste one into a tool. The agent only needs the signature your wallet produces. If you have pasted a key or seed phrase anywhere, treat it as exposed and move your funds to a new wallet.
 :::
 
-The skill applies the same rules through its instructions to the agent. `scan.py` prints the backend's response with `score_onchain` removed, and the skill tells the agent to check each transaction's chain id, value, target contract and approval amount, and the draw's amount and recipient, before showing it to the owner.
+The skill applies the same rules through its instructions to the agent. `scan.py` prints the backend's response with `score_onchain` removed, and the skill tells the agent to check each transaction's chain id, value, target contract and approval amount, the draw's amount and recipient, and the agent and delegate in the calldata of `setDelegate` and `leave`, before showing it to the owner.
 
 ## Run the MCP server
 
@@ -62,16 +63,16 @@ AGENT_SCAN_CREDIT_BOND_AMOUNT=5000000000000000000
 |---|---|---|
 | `AGENT_SCAN_API_BASE` | `https://www.agent.bas.io/agent/api` | Required. The BAS public API. If you run your own BAS agent backend, give its root URL instead, such as `http://localhost:8080`: the server recognises a base ending in `/agent/api` as the public API and adjusts the paths it requests. |
 | `AGENT_SCAN_CREDIT_CHAIN_ID` | `56` | The chain every transaction and consent must be on. |
-| `AGENT_SCAN_CREDIT_POOL` | TBA | CreditPool proxy: target of `borrow` and `repay`, spender of the repayment approval, and the consent's `verifyingContract`. |
+| `AGENT_SCAN_CREDIT_POOL` | TBA | CreditPool proxy: target of `borrow`, `repay`, `setDelegate` and `leave`, spender of the repayment approval, and the consent's `verifyingContract`. |
 | `AGENT_SCAN_CREDIT_TREASURY` | TBA | TreasurySponsor proxy: target of `firstLine`. |
 | `AGENT_SCAN_CREDIT_BOND` | TBA | InviteBond: target of `deposit` and spender of the bond approval. |
 | `AGENT_SCAN_CREDIT_ASSET` | `0xcE24439F2D9C6a2289F741120FE202248B666666` | $U: every approval must go to it. |
-| `AGENT_SCAN_CREDIT_ROOT_ID` | TBA | The treasury's ERC-8004 root id: the consent's `sponsorId`. |
+| `AGENT_SCAN_CREDIT_ROOT_ID` | TBA | The treasury's ERC-8004 root id: the consent's `sponsorId`, and what a leave's `bas_line` is checked against. |
 | `AGENT_SCAN_CREDIT_BOND_AMOUNT` | `5000000000000000000` | 5 U in smallest units: a bond approval must be for exactly this. |
 
 Set all seven `AGENT_SCAN_CREDIT_*` variables above or none of them:
 
-- **None:** the server starts, its seven query tools work, and the five credit tools refuse every call.
+- **None:** the server starts, its seven query tools work, and the seven credit tools refuse every call.
 - **Some, or a malformed value:** the server does not start and names the variable. Malformed includes an address with a wrong EIP-55 checksum (write addresses all in lower case, all in upper case or with a correct checksum), two contracts with the same address, and an amount written as `5.0` or `5e18`.
 
 The `TBA` values are placeholders. Until the addresses are published in [Deployed addresses](./contracts.md#deployed-addresses), leave all seven empty.
@@ -132,7 +133,7 @@ Leave out `headers` if you have not set `AGENT_SCAN_AUTH_TOKEN`. If you have, ev
 
 ## Credit tools
 
-The five credit tools, in the order an owner uses them:
+The seven credit tools, in the order an owner uses them:
 
 | Tool | Inputs | Returns | Read-only |
 |---|---|---|---|
@@ -141,10 +142,14 @@ The five credit tools, in the order an owner uses them:
 | `request_line` | `agent_id`, `consent` (as `credit_eligibility` returned it, unchanged), `consent_sig` (the owner's signature) | The invitation (amount, with or without a bond, expiry) and the unsigned `treasury.firstLine` transaction. | No |
 | `request_borrow` | `agent_id`, `amount` in U as a string such as `"5"`, `term_days`, `to` (the recipient) | The quote (principal, fee, amount due, due time, end of the grace period, whether the draw can count as a qualifying repayment and from when, recommended minimum term) and the unsigned `pool.borrow` transaction. | No |
 | `request_repay` | `loan_id` | The amount due (principal plus the full fee, repaid in one go), whether the draw is past due, in grace or markable, and two unsigned transactions: approve, then `pool.repay`. | No |
+| `request_delegate` | `agent_id`, and either `delegate` (the address to set) or `clear: true` (to remove the current one) | The owner (the only address that can send it), the current delegate if there is one, the new delegate, whether the call removes the delegate, and the unsigned `pool.setDelegate` transaction. | No |
+| `request_leave` | `agent_id` | The line that goes back to the sponsor, whether that sponsor is the BAS treasury, whether the line is frozen, the bond if there is one (who gets it back, and from when), and the unsigned `pool.leave` transaction. | No |
 
 - `request_line` makes the backend issue an invitation. The invitation is valid for 15 minutes. An owner can hold only one line or unused invitation at a time, so until it is used or expires, the owner cannot apply for another. Call it only when the owner is ready to send the transaction.
-- `request_borrow` and `request_repay` change nothing by themselves, but they return transactions that move funds, so they are not marked read-only.
-- A draw can be sent by the owner or its delegate. A repayment can be sent by anyone.
+- `request_borrow`, `request_repay`, `request_delegate` and `request_leave` change nothing by themselves, but they return transactions that move funds or change who controls the line, so they are not marked read-only.
+- A draw or a leave can be sent by the owner or its delegate. Only the owner can set or remove the delegate. A repayment can be sent by anyone.
+- `request_delegate` takes exactly one of `delegate` and `clear: true`, and refuses the zero address as `delegate`. A delegate can draw and leave, but cannot sign the consent or set a delegate, and it lapses when the agent NFT changes hands.
+- Leaving needs no draw outstanding (`LOAN_OPEN` otherwise) and can't be undone: the whole line goes back to the sponsor, and using BAS Credit again takes a new application. The repayment record stays. The leave's gas limit is 600,000, because leaving notifies the treasury and reverts with `HookStarved` below about 412,000.
 - A rejection comes back with `ok: false`, a `reason`, a `next_step` and a message. The reasons are listed in [Reason codes](./api.md#reason-codes).
 
 ### Due and past-due reminders
@@ -176,7 +181,7 @@ ln -sfn "$AGENT_SCAN_SKILLS_DIR/credit" ~/.claude/skills/credit
 
 `AGENT_SCAN_API_BASE` is the BAS public API. If you run your own BAS agent backend, give its root URL instead; `scan.py` recognises a base ending in `/agent/api` and adjusts the paths it requests. Check the install with `python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" leaderboard --page-size 1`, which prints JSON, and `/skills` in Claude Code, which lists `credit`.
 
-The six credit commands:
+The eight credit commands:
 
 ```bash
 python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-check --agent-id 12345        # or --address 0x.. / --name example.ai
@@ -185,6 +190,8 @@ python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-eligibility --agent-id 12345
 python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-line --agent-id 12345 --consent-file consent.json --consent-sig 0x<sig>
 python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-borrow --agent-id 12345 --amount 5 --term-days 14 --to 0x<recipient>
 python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-repay --loan-id 7
+python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-delegate --agent-id 12345 --delegate 0x<hot wallet>   # or --clear to remove it
+python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-leave --agent-id 12345
 ```
 
 | Command | What it returns |
@@ -195,10 +202,12 @@ python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-repay --loan-id 7
 | `credit-line` | The invitation and the unsigned `firstLine` transaction, for the signed consent |
 | `credit-borrow` | The quote and the unsigned `borrow` transaction. `--amount` is in U. |
 | `credit-repay` | The amount due and the unsigned approve and `repay` transactions |
+| `credit-delegate` | The owner, the current and new delegate, and the unsigned `setDelegate` transaction, which only the owner can send. `--clear` removes the delegate. |
+| `credit-leave` | The line that leaving hands back, the bond and who gets it back, and the unsigned `leave` transaction, for the owner or the delegate to send |
 
 - `credit-line` is the only command that changes anything on the backend: it asks for an invitation. No funds move.
 - `credit-eligibility` and `credit-line` wait up to 60 seconds, because the backend may re-check the agent with BAS Agent Doctor on the spot, for up to about 45 seconds. `--timeout` overrides the wait.
-- The skill tells the agent to apply, draw and repay only for an agent its user owns or is the delegate for, and only when asked, and never to batch-check or rank agents.
+- The skill tells the agent to apply, draw, repay, set a delegate and leave only for an agent its user owns or is the delegate for, and only when asked, and never to batch-check or rank agents. A delegate can draw and leave, but cannot sign the consent or set a delegate.
 
 Every command prints JSON and exits with one of these codes:
 

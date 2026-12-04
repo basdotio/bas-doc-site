@@ -59,7 +59,7 @@ Check these in order, and stop at the first one that fails.
 
 6. **Fund the wallet.** It needs BNB for gas and $U for the fee (0.013333… U for 5 U over 8 days), plus 5 U if you end up on the bond lane. Keep the total below the developer-mode cap.
 
-You also need `curl` and `jq`, and Foundry's `cast` for the optional steps at the end. `cast` only builds call data there and never touches a key.
+You also need `curl` and `jq`.
 
 ## Set up your environment
 
@@ -175,26 +175,39 @@ The repayment's `gas` is 450,000. When the line is frozen or the agent has been 
 
 ## Set a delegate (optional)
 
-A delegate is one other address the owner allows to draw and to leave for this agent. It cannot sign the consent, and it lapses when the agent NFT changes hands. No API endpoint builds the call data for `setDelegate`, so build it with `cast calldata` and send it through `baw`:
+A delegate is one other address the owner allows to draw and to leave for this agent. It cannot sign the consent or set a delegate, and it lapses when the agent NFT changes hands. Only the owner can set it, so this transaction comes from the Agentic Wallet. Get the unsigned `pool.setDelegate` transaction from the API and preview it:
 
 ```bash
-export DELEGATE=0x...   # the address that may draw and leave for this agent
-baw contract-call preview --binanceChainId 56 --from "$OWNER" --to "$POOL" --value 0 \
-  --inputData "$(cast calldata "setDelegate(uint256,address)" "$AGENT_ID" "$DELEGATE")"
+DELEGATE=0x...   # the one hot wallet that may draw and leave for this agent
+curl -s "$API/tx/delegate?agent_id=$AGENT_ID&delegate=$DELEGATE" > delegate.json
+jq '.data | {owner, current_delegate, delegate, clears}' delegate.json
+baw_preview "$(jq -c '.data.transaction' delegate.json)" "$POOL"   # pool.setDelegate
 ```
 
-`setDelegate` does not call the treasury, so it needs no gas reserve, and the API gives no gas figure for it. Check that `--to` is the pool, then execute with the owner's yes. Only the owner can set the delegate.
+Check that `owner` is the wallet address and `delegate` is the address you mean, then execute with the owner's yes. `current_delegate` is the delegate that can act now, empty when there is none; a new delegate replaces it. The transaction's `gas` is 150,000, so the preview runs with `--gasLimit 150000`. `setDelegate` does not call the treasury, so it needs no gas reserve. `DELEGATE_IS_OWNER` means you gave the wallet's own address, which can act anyway. `DELEGATE_UNCHANGED` means that address is already the delegate, or there is no delegate to remove.
+
+To remove the delegate, fetch the transaction with the zero address, check that `clears` is `true`, and preview it the same way:
+
+```bash
+curl -s "$API/tx/delegate?agent_id=$AGENT_ID&delegate=0x0000000000000000000000000000000000000000" > delegate.json   # remove it
+baw_preview "$(jq -c '.data.transaction' delegate.json)" "$POOL"   # pool.setDelegate
+```
 
 ## Leave (optional)
 
-Leaving ends the line. It needs no outstanding draw. As with `setDelegate`, no API endpoint builds this call, so build it with `cast calldata`:
+Leaving ends the line and hands it back whole to the treasury. It needs no outstanding draw, and you can't undo it: to use BAS Credit again, you apply from step 1. Get the unsigned `pool.leave` transaction from the API and preview it:
 
 ```bash
-baw contract-call preview --binanceChainId 56 --from "$OWNER" --to "$POOL" --value 0 \
-  --inputData "$(cast calldata "leave(uint256)" "$AGENT_ID")" --gasLimit 800000
+curl -s "$API/tx/leave?agent_id=$AGENT_ID" > leave.json
+jq '.data | {line_usd, frozen, bond}' leave.json
+baw_preview "$(jq -c '.data.transaction' leave.json)" "$POOL"   # pool.leave
 ```
 
-`leave` hands the line back to the treasury, so it carries the 800,000 gas limit from the API's gas table. If the line had a bond, the BAS keeper returns it to the wallet that deposited it once the line has ended, nothing is outstanding and 4 days have passed since the deposit. Anyone can also call `release` from any address; see [step 8 of the quick start](./quick_start.md#8-leave-and-get-your-bond-back-optional).
+The fields are explained in [step 8 of the quick start](./quick_start.md#8-leave-and-get-your-bond-back-optional). `LOAN_OPEN` means a draw is still outstanding: repay it first. The owner or the delegate can send a leave; with `baw_preview` it comes from the Agentic Wallet.
+
+The leave's `gas` is 600,000, so the preview runs with `--gasLimit 600000`. Leaving notifies the treasury, and the pool keeps about 300,000 gas in reserve before it does, so the leave needs a limit of at least about 412,000. A wallet's own estimate may fall short, and then the leave reverts with `HookStarved`. If the limit is too low, the preview fails with `351805` and nothing goes on chain.
+
+If the line had a bond, the BAS keeper returns it to `bond.depositor`, the address that deposited it, once the line has ended, nothing is outstanding and `releasable_after` has passed, 4 days after the deposit. Anyone can also call `release` from any address; see [step 8 of the quick start](./quick_start.md#8-leave-and-get-your-bond-back-optional).
 
 ## Error codes
 
