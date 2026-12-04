@@ -40,7 +40,7 @@ Every response has HTTP status 200. Read `code` to tell success from failure.
 | Service unavailable | `1` | `"Credit line unavailable"` or `"Rejected"` | `{"reason": "CREDIT_UNAVAILABLE", "next_step": "retry_later"}` |
 | Internal error | `1` | `"Internal Error"` | Absent |
 
-The top-level `status` is `"success"` when `code` is `0` and `"failed"` otherwise. `GET /eligibility` and `POST /line` also return a `data.status` of their own (`ready`, `need_bond` or `rejected`).
+The top-level `status` is `"success"` when `code` is `0` and `"failed"` otherwise. `GET /eligibility` and `POST /line` also return a `data.status` of their own: `ready`, `need_bond` or `rejected` from `GET /eligibility`, and `ready` or `rejected` from `POST /line`.
 
 `data.reason` is one of the [reason codes](#reason-codes). `data.next_step` says what to do next:
 
@@ -59,7 +59,11 @@ The top-level `status` is `"success"` when `code` is `0` and `"failed"` otherwis
 | `repay_loans` | Repay every outstanding draw, then try again. |
 | `not_available` | BAS Credit is not available for this agent, owner or draw. |
 
-When an object does not apply, its key is absent, not `null`. For example, a rejection carries no `tier`, `consent`, `invite`, `transaction` or `bond_transactions`. Fields documented as nullable, such as `agent_uid`, `name` and `line` in `GET /check`, are always present and are `null` when empty.
+When an object does not apply, its key is absent, not `null`:
+
+- A rejection from `GET /eligibility` carries no `tier`, `consent` or `bond_transactions`.
+- A rejection from `POST /line` carries no `tier`, but it can carry what the next step needs: `bond_transactions` with `NEED_BOND`, and `invite` and `transaction` with `INVITE_PENDING`. See [`POST /line`](#post-line).
+- In `GET /check`, only `agent_id`, `agent_uid`, `name` and `has_record` are always present. The other record fields appear only when `has_record` is `true`. Fields documented as nullable, such as `agent_uid`, `name` and `line`, are then present and are `null` when empty.
 
 ## Amounts and times
 
@@ -94,6 +98,8 @@ Every transaction the API returns has this shape:
 
 Before you send one, check that `chain_id` is `56`, `value` is `0` and `to` is the contract you expect. The `send_tx` helper makes these three checks.
 
+When `code` is `1` there is no transaction to send. Read `data.reason` first and look it up in [Reason codes](#reason-codes). The most common cause of `send_tx` stopping with `unexpected chain_id` is a rejected request: the response has no `transaction`. That is why the `jq` lines on this page for calls that return a transaction print `code` and `reason` alongside the other fields.
+
 ### Gas limits
 
 You pay only for the gas a transaction uses, so the suggested limits are generous. Send the `gas` value the API returns.
@@ -103,12 +109,12 @@ You pay only for the gas a transaction uses, so the suggested limits are generou
 | `treasury.firstLine` | `POST /line`, `transaction` | 600,000 |
 | `pool.borrow` | `GET /tx/borrow`, `transaction` | 1,000,000 |
 | `pool.repay` | `GET /tx/repay`, `transactions[1]` | 450,000; 800,000 when the line is frozen or the agent has been marked not repaid on time |
-| `$U.approve` | `GET /tx/repay`, `transactions[0]`; `bond_transactions[0]` | 100,000 |
-| `bond.deposit` | `bond_transactions[1]` | 350,000 |
+| `$U.approve` | `GET /tx/repay`, `transactions[0]`; `GET /eligibility` (`need_bond`) or `POST /line` (`NEED_BOND`), `bond_transactions[0]` | 100,000 |
+| `bond.deposit` | `GET /eligibility` (`need_bond`) or `POST /line` (`NEED_BOND`), `bond_transactions[1]` | 350,000 |
 | `pool.setDelegate` | `GET /tx/delegate`, `transaction` | 150,000 |
 | `pool.leave` | `GET /tx/leave`, `transaction` | 600,000 |
 
-A draw uses far less gas than its limit. The pool requires about 300,000 gas to be left before it asks the treasury whether the draw may go ahead, and again before it notifies the treasury afterwards. With a limit below about 875,000 the draw reverts with `HookStarved`. A repayment that ends a frozen line, or that settles the last outstanding draw of a marked agent, also notifies the treasury, which is why it gets 800,000. Leaving notifies the sponsor in the same way: with a limit below about 412,000, `leave` reverts with `HookStarved`.
+A draw uses far less gas than its limit. The pool requires about 317,000 gas to be left (`HOOK_GAS × 64/63 + HOOK_OVERHEAD`; see [CreditPool constants](./contracts.md#parameters)) before it asks the treasury whether the draw may go ahead, and again before it notifies the treasury afterwards. With a limit below about 875,000 the draw reverts with `HookStarved`. A repayment on a frozen line, which hands the repaid part of the line back, or the repayment that settles the last outstanding draw of a marked agent, also notifies the treasury, which is why it gets 800,000. Leaving notifies the sponsor in the same way: with a limit below about 412,000, `leave` reverts with `HookStarved`.
 
 ## Rate limits and caching
 
@@ -126,7 +132,7 @@ The records in `GET /check`, `GET /loans` and `GET /pool` come from the BAS inde
 
 ## `GET /eligibility`
 
-Reviews the agent against the [eligibility rules](./concepts.md#eligibility-rules), picks the highest tier it can get, and returns the result of each check, the next step and the consent to sign. The response says only whether each check passed. It returns none of the data behind a check.
+Reviews the agent against the [eligibility rules](./concepts.md#eligibility-rules), picks a tier in a fixed order, and returns the result of each check, the next step and the consent to sign. The order: once the N group and A-1 to A-3 pass, an owner reapplying for the same agent gets `returning`, even when it would also pass the W group; on a first application the W group (25 U) comes first, then the Agent ID tier (5 U). Otherwise the agent gets the bond lane. See [How the tier is chosen](./concepts.md#how-the-tier-is-chosen). The response says only whether each check passed. It returns none of the data behind a check.
 
 | Parameter | Required | Description |
 |---|---|---|
@@ -332,22 +338,64 @@ Example response:
 - Signature: when the owner is an ordinary address, the API checks a 65-byte ECDSA signature with `v` of 27 or 28 and a low `s`, the same rules as the contract. When the owner is a contract wallet, the API calls its `isValidSignature` (ERC-1271).
 - The consent's `deadline` must be no earlier than the invite's expiry, which is 15 minutes after this request. The consent from `GET /eligibility` has a deadline one hour out, so post it within about 45 minutes, or fetch and sign a new one.
 - `maxPremiumBps` must be `0`, `sponsorId` must be the treasury's `agentId`, `owner` must be the agent's current owner, and `nonce` must equal `pool.nonces(agentId)`. Otherwise the API answers `BAD_CONSENT`.
-- A rejection has `code` `1` and the same structure, with `reason`:
+- A rejection has `code` `1`, `data.status` `rejected` and the same structure, with `reason` and without `tier`:
   - `NEED_BOND` comes with `bond_transactions`.
-  - `INVITE_PENDING` for the same owner comes with the `transaction` of the invite already issued, built with the consent you just posted.
+  - `INVITE_PENDING` for the same owner and the same agent comes with `invite` and the `transaction` of the invite already issued, built with the consent you just posted. Send it before `invite.expiry`.
   - Before it attaches any transaction, the API reads the chain again: the invite key is still allowed, the invite is unused, the bond rules hold, and the weekly budgets and the treasury have room. If one of these fails, it answers `INVITES_PAUSED`, `BOND_MISSING`, `TREASURY_FULL`, `EPOCH_FULL` or `TRUST_FULL` instead, or `INVITE_PENDING` without a transaction when the invite has already been used. You never receive a transaction that would revert for these reasons.
+- `INVITE_PENDING` without a transaction: check the record first with `GET /check?agent_id=…`. If a line is open, the invite has been used. Otherwise another unexpired invite is in the way, one issued for this agent to a different owner or one for this owner on another agent. Wait for it to expire, at most 15 minutes, then call `GET /eligibility` again.
 - To sign with a Binance Agentic Wallet, see [Use a Binance Agentic Wallet](./agentic_wallet.md).
+
+Example response, `INVITE_PENDING` with the pending invite's transaction:
+
+```json
+{
+  "code": 1,
+  "status": "failed",
+  "msg": "Rejected",
+  "data": {
+    "agent_id": "12345",
+    "status": "rejected",
+    "reason": "INVITE_PENDING",
+    "checks": [
+      { "id": "C-1", "status": "pass" }, { "id": "C-2", "status": "pass" }, { "id": "C-3", "status": "pass" },
+      { "id": "C-4", "status": "pass" }, { "id": "C-5", "status": "pass" }, { "id": "C-6", "status": "pass" },
+      { "id": "C-7", "status": "skipped" }, { "id": "C-8", "status": "skipped" },
+      { "id": "C-9", "status": "pass" }, { "id": "C-10", "status": "pass" }, { "id": "C-11", "status": "fail" },
+      { "id": "C-12", "status": "pass" }, { "id": "C-13", "status": "pass" },
+      { "id": "N-1", "status": "skipped" }, { "id": "N-2", "status": "skipped" }, { "id": "N-3", "status": "skipped" },
+      { "id": "N-4", "status": "skipped" }, { "id": "N-5", "status": "skipped" },
+      { "id": "A-1", "status": "skipped" }, { "id": "A-2", "status": "skipped" }, { "id": "A-3", "status": "skipped" },
+      { "id": "A-6", "status": "skipped" },
+      { "id": "W-1", "status": "skipped" }, { "id": "W-2", "status": "skipped" },
+      { "id": "W-3", "status": "skipped" }, { "id": "W-4", "status": "skipped" }
+    ],
+    "next_step": "send_pending_transaction",
+    "notes": [],
+    "invite": { "basis": "agent_id", "amount": "5000000000000000000", "amount_usd": "5", "bonded": false, "expiry": 1796387100 },
+    "transaction": {
+      "chain_id": "56",
+      "to": "0x…",
+      "data": "0x…",
+      "value": "0",
+      "gas": 600000,
+      "description": "Open the credit line (owner sends, pays gas)"
+    }
+  }
+}
+```
+
+Send its `transaction` with the same `send_tx` line as a `ready` response.
 
 ## `GET /check`
 
-Returns an agent's repayment record by agent, by address or by Binance Agent ID name. Only agents of the ERC-8004 Identity Registry that the pool uses, `0x8004a169fb4a3325136eb29fa0ceb6d2e539a432` on BNB Smart Chain, appear in the results.
+Returns an agent's repayment record by agent, by address or by Binance Agent ID name. Only agents of the ERC-8004 Identity Registry that the pool uses, `0x8004A169FB4a3325136EB29fA0ceB6D2e539a432` on BNB Smart Chain, appear in the results.
 
 Pass exactly one of the three parameters.
 
 | Parameter | Description |
 |---|---|
 | `agent_id` | The agent's `agentId`. Returns one record. |
-| `address` | An owner, an agent wallet, or an address that holds or has held a line. Any letter case. Returns `query`, `wallet` and up to 20 `agents`, highest `agentId` first. |
+| `address` | An owner, an agent wallet, the holder of the open line, or the holder of the most recent line that ended. Any letter case. Returns `query`, `wallet` and up to 20 `agents`, highest `agentId` first. |
 | `name` | A Binance Agent ID name, with or without `.ai`. Returns the same shape as `address`, for the address that holds the name. |
 
 ```bash
@@ -410,7 +458,7 @@ Example response for `agent_id`, an agent with a record:
 
 The record also carries `score_onchain`. It is used internally as one of the raise conditions; do not display it.
 
-An agent without a record returns only its identity fields:
+An agent without a record returns only `agent_id`, `agent_uid`, `name` and `has_record`. None of the other record fields is present:
 
 ```json
 { "agent_id": "12345", "agent_uid": 304551, "name": "example.ai", "has_record": false }
@@ -430,20 +478,21 @@ An agent without a record returns only its identity fields:
 
 Record fields:
 
-- `agent_uid`: a number BAS uses to identify the agent's detail page; `null` until the identity is indexed. Present with or without a record.
-- `name`: the `.ai` name of the line owner's Binance Agent ID, else the previous line owner's, else the NFT holder's; `null` when there is none.
-- `has_record`: `true` once the agent has ever held a line. Without a record, no other field is returned and nothing is shown as zero.
+- `agent_uid`: a number BAS uses to identify the agent's detail page; `null` until the identity is indexed, and also for an `agentId` that was never registered. Present with or without a record. `check` does not confirm that the agent exists; read `ownerOf` on the registry for that.
+- `name`: the `.ai` name of one address: the holder of the open line, else the holder of the most recent line, else the NFT holder. It is that address's Binance Agent ID name, with no fallback to another address; `null` when that address has none.
+- `has_record`: `true` once the agent has ever held a line. Without a record, only `agent_id`, `agent_uid`, `name` and `has_record` are returned, and nothing is shown as zero.
 - `line`: the current line, `null` when there is none.
   - `backer` is `"treasury"` when the BAS treasury backs the line, otherwise the sponsor's `agentId`. In this phase the treasury is the only sponsor.
   - `basis` and `bonded` are as in `GET /eligibility`.
+  - `opened_at` is when the line was opened, `null` until the indexer has recorded it.
   - `owner` is the line owner, the address that consented to the line (`TreasurySponsor.lineOwner`). Only this address, or its delegate while it holds the agent, can draw on the line. `null` until the indexer has recorded it.
 - `repayment`:
   - `loans_repaid`: draws repaid. `qualified`: qualifying repayments.
   - `on_time`: draws repaid by their due time. `late`: draws repaid after their due time.
   - `repaid_by_other`: draws repaid by an address that is not one of the agent's own (see `payer_relation` under `GET /loans`). `paid_to_other`: draws paid out to such an address.
   - `active_loans` and `principal_out_usd`: draws outstanding and their total. `next_due_at`: the earliest due time among them, `null` when none. `past_due`: an outstanding draw is past its due time.
-- `raise_progress`: progress toward the 25 U tier, present only for a treasury line below 25 U, otherwise `null`. `qualified_needed` is the number of qualifying repayments still needed. `days_needed` is the time left until 14 days after the agent's first line, rounded up to whole days, and `seconds_needed` is the same time in seconds. `blocked_by_late` is `true` once the agent has repaid late, after which no raise happens. Show progress as, for example, "Qualifying repayments 1/3".
-- `defaulted`: `true` when a draw of this agent was marked not repaid on time. It is permanent, and then `default` is always present: `{"at": …, "amount": "…", "amount_usd": "…", "tx": "0x…"}` for the most recent marked draw, where `at` is the block time of the pool's `Defaulted` event, `tx` is that transaction and `amount` is the draw's principal. With `defaulted: false` there is no `default` key.
+- `raise_progress`: progress toward the 25 U tier, present only for a treasury line below 25 U, otherwise `null`. `qualified_needed` is the number of qualifying repayments still needed; show progress as "Qualifying repayments N/3" with N = 3 − `qualified_needed`, and hide it when `raise_progress` is `null`. `days_needed` is the time left until 14 days after the agent's first line, rounded up to whole days, and `seconds_needed` is the same time in seconds. `blocked_by_late` is `true` once the agent has repaid late, after which no raise happens. Show progress as, for example, "Qualifying repayments 1/3".
+- `defaulted`: `true` when a draw of this agent was marked not repaid on time. It is permanent, and then `default` is present: `{"at": …, "amount": "…", "amount_usd": "…", "tx": "0x…"}` for the most recent marked draw, where `at` is the block time of the pool's `Defaulted` event, `tx` is that transaction and `amount` is the draw's principal. `at` is `null` until the indexer has recorded that block time. With `defaulted: false` there is no `default` key.
 - `owner_defaulted`: whether the address the record belongs to (the line owner, else the previous line owner, else the NFT holder) has a draw marked not repaid on time.
 - `enrolled_at`: when the agent first got a line. It is never reset.
 - `evidence`: the pool and treasury addresses and the first and last transactions of the agent's line history.
@@ -454,7 +503,7 @@ Wallet fields count only draws where this address was the agent's owner at the t
 |---|---|
 | `on_time` | Draws repaid by their due time (`timeliness` `early` or `on_time`). |
 | `late` | Draws repaid after their due time (`in_grace` or `after_grace`). |
-| `not_repaid_on_time` | Draws marked not repaid on time. Equal to `pool.ownerDefaults(address)` on chain. |
+| `not_repaid_on_time` | Draws marked not repaid on time. Normally the same as `pool.ownerDefaults(address)` on chain; the pool does not count marks against custodian addresses, while this field does. |
 | `repaid_on_time` | `true` when `on_time` is above 0 and `not_repaid_on_time` is 0. |
 
 For a `name` that no address holds, `wallet` is `null` and `agents` is empty. `query` echoes the address in EIP-55 form, or the name with `.ai`.
@@ -466,9 +515,9 @@ Lists an agent's draws, newest first.
 | Parameter | Required | Description |
 |---|---|---|
 | `agent_id` | Yes | The agent's `agentId`. |
-| `status` | No | `active`, `repaid` or `defaulted` (marked not repaid on time). Omit it for all draws. |
-| `page` | No | Page number, from 1. |
-| `page_size` | No | 20 if omitted, at most 100. |
+| `status` | No | `active`, `repaid` or `defaulted` (marked not repaid on time). Omit it for all draws. Any other value gets `INVALID_REQUEST`. |
+| `page` | No | Page number, from 1. A missing or invalid value, such as `0` or `abc`, counts as 1. |
+| `page_size` | No | Draws per page, at most 100. A missing or invalid value counts as 20, and a value above 100 counts as 100. |
 
 ```bash
 curl -s "$API/loans?agent_id=$AGENT_ID&status=active" | jq '.data.items[] | {loan_id, due_at, qualifies_after, defaultable_at}'
@@ -549,13 +598,15 @@ Quotes a draw and returns the `pool.borrow` transaction. The owner or the delega
 | Parameter | Required | Description |
 |---|---|---|
 | `agent_id` | Yes | The agent's `agentId`. |
-| `amount` | Yes | Amount in the smallest unit, an integer. 5 U is `5000000000000000000`. Between 5 and 25 U, and no more than the line has available. |
+| `amount` | Yes | Amount in the smallest unit, a positive whole number in decimal digits. 5 U is `5000000000000000000`. Between 5 and 25 U, and no more than the line has available. |
 | `term_days` | Yes | Term in whole days, 1 to 30. |
 | `to` | Yes | The address that receives the $U. Any non-zero address. |
 
+The API checks the format of the parameters before their range. An `amount` that is not a positive whole number in decimal digits (such as `0`, `5e18` or `5.0`), or a `term_days` that is not a whole number from 1 to 3650, gets `INVALID_REQUEST`. A well-formed `amount` outside 5 to 25 U gets `LOAN_SIZE_OUT_OF_RANGE`, and a `term_days` from 31 to 3650 gets `TERM_OUT_OF_RANGE`.
+
 ```bash
 curl -s "$API/tx/borrow?agent_id=$AGENT_ID&amount=5000000000000000000&term_days=8&to=$OWNER" > borrow.json
-jq '.data | {principal_usd, fee_usd, due_usd, due_at, qualifies_after, counts_toward_qualified}' borrow.json
+jq '{code, reason: .data.reason} + (.data | {principal_usd, fee_usd, due_usd, due_at, qualifies_after, counts_toward_qualified})' borrow.json
 send_tx "$(jq -c '.data.transaction' borrow.json)" "$POOL"
 ```
 
@@ -614,7 +665,7 @@ Returns the amount due on a draw and the two transactions that repay it. Repayme
 ```bash
 LOAN_ID=$(curl -s "$API/loans?agent_id=$AGENT_ID&status=active" | jq -r '.data.items | sort_by(.due_at) | .[0].loan_id')
 curl -s "$API/tx/repay?loan_id=$LOAN_ID" > repay.json
-jq '.data | {due_usd, past_due, in_grace, markable, qualifies_after}' repay.json
+jq '{code, reason: .data.reason} + (.data | {due_usd, past_due, in_grace, markable, qualifies_after})' repay.json
 send_tx "$(jq -c '.data.transactions[0]' repay.json)" "$U"      # approve exactly the amount due
 send_tx "$(jq -c '.data.transactions[1]' repay.json)" "$POOL"   # pool.repay
 ```
@@ -677,7 +728,7 @@ Returns the `pool.setDelegate` transaction, which sets or removes the agent's de
 ```bash
 DELEGATE=0x...   # the one hot wallet that may draw and leave for this agent
 curl -s "$API/tx/delegate?agent_id=$AGENT_ID&delegate=$DELEGATE" > delegate.json
-jq '.data | {owner, current_delegate, delegate, clears}' delegate.json
+jq '{code, reason: .data.reason} + (.data | {owner, current_delegate, delegate, clears})' delegate.json
 send_tx "$(jq -c '.data.transaction' delegate.json)" "$POOL"   # pool.setDelegate
 curl -s "$API/tx/delegate?agent_id=$AGENT_ID&delegate=0x0000000000000000000000000000000000000000" > delegate.json   # remove it
 ```
@@ -726,7 +777,7 @@ Returns the `pool.leave` transaction, which ends the agent's line and hands the 
 
 ```bash
 curl -s "$API/tx/leave?agent_id=$AGENT_ID" > leave.json
-jq '.data | {line_usd, frozen, bond}' leave.json
+jq '{code, reason: .data.reason} + (.data | {line_usd, frozen, bond})' leave.json
 send_tx "$(jq -c '.data.transaction' leave.json)" "$POOL"   # pool.leave
 ```
 
@@ -822,7 +873,7 @@ Example response:
 | `AGENT_NOT_FOUND` | The `agentId` does not exist in the ERC-8004 Identity Registry (C-1). | `not_available` | Check the ID. |
 | `IS_ROOT` | The agent is a sponsor identity (C-2). | `not_available` | A sponsor identity cannot hold a line. |
 | `AGENT_DEFAULTED` | A draw of this agent was marked not repaid on time (C-2). | `not_available` | Nothing. The mark is permanent; this agent cannot get a line or draw again. |
-| `ALREADY_LINED` | The agent already has a line (C-2). | `use_existing_line` | Draw on the existing line with `GET /tx/borrow`. |
+| `ALREADY_LINED` | The agent already has a line (C-2). | `use_existing_line` | Draw on the existing line with `GET /tx/borrow`. If the agent NFT has just changed hands, this is the previous owner's line, which the keeper closes once nothing on it is outstanding; apply again after that. |
 | `OWNER_DEFAULTED` | The owner address has a draw marked not repaid on time (C-3). | `not_available` | Nothing. The mark on the address is permanent. |
 | `OWNER_HAS_LINE` | The owner already has a line for another agent, or an unused invite (C-4). | `one_line_per_owner` | One line per owner at a time. Close the other line with `GET /tx/leave` once nothing is outstanding, or wait for the invite to expire. |
 | `OWNER_LIFETIME_LIMIT` | The owner has already opened lines for 3 different agents (C-5). | `not_available` | Nothing. The limit lasts for the life of the address. |
@@ -833,7 +884,7 @@ Example response:
 | `BLOCKED` | The agent or the owner is on the BAS block list (C-13). | `not_available` | Nothing. |
 | `BAD_CONSENT` | A consent field is wrong: `agentId`, `sponsorId`, `owner`, `maxPremiumBps`, `nonce` or `deadline` (C-9). | `sign_consent` | Take a fresh `consent` from `GET /eligibility`, sign it unchanged, and post it within about 45 minutes. |
 | `BAD_SIGNATURE` | The consent signature does not verify against the owner (C-10). | `sign_consent` | Sign the consent again with the owner's key or contract wallet. |
-| `INVITE_PENDING` | An unexpired invite already exists for this agent or owner (C-11). | `send_pending_transaction` | If `data.transaction` is present, send it before the invite expires. Otherwise wait 15 minutes and check eligibility again. |
+| `INVITE_PENDING` | An unexpired invite already exists for this agent or owner (C-11), or the invite has already been used. | `send_pending_transaction` | If `data.transaction` is present, send it before `data.invite.expiry`. Otherwise check the record with `GET /check` first: an open line means the invite was used. If there is no line, another invite is still open for this agent or this owner; wait for it to expire, at most 15 minutes, then check eligibility again. |
 | `RATE_LIMITED` | Too many requests (C-12, or the per-IP limit). | `retry_later` | Wait and try again. See [Rate limits and caching](#rate-limits-and-caching). |
 | `NEED_BOND` | Only the bond lane is open to this agent, and no bond is in place. | `deposit_bond` | Send the two `bond_transactions`, then check eligibility again. |
 | `AGENT_ID_USED` | The owner's Binance Agent ID has already been used for a first line without a bond (A-6). | `check_eligibility_again` | Check eligibility again for the lane still open to you. |
@@ -842,8 +893,8 @@ Example response:
 | `OWNER_CHANGED` | The agent NFT changed hands. The line belongs to the owner who opened it. | `check_eligibility_again` | The new owner cannot draw on the old line. Once BAS closes it, apply for a line of your own with your Agent ID or a bond. |
 | `LINE_FROZEN` | The line is frozen. | `not_available` | No new draws. Outstanding draws can still be repaid. |
 | `BOND_MISSING` | The line is on the bond lane but the owner's own bond is not in place, or a line without a bond has another wallet's bond on the agent. | `deposit_bond` | Deposit your own bond with `bond.deposit(agentId)` after approving 5 U. It refunds any previous owner's bond in the same transaction. |
-| `LOAN_SIZE_OUT_OF_RANGE` | `amount` is outside 5 to 25 U. | `fix_request` | Change the amount. |
-| `TERM_OUT_OF_RANGE` | `term_days` is outside 1 to 30. | `fix_request` | Change the term. |
+| `LOAN_SIZE_OUT_OF_RANGE` | `amount` is a valid whole number outside 5 to 25 U. | `fix_request` | Change the amount. |
+| `TERM_OUT_OF_RANGE` | `term_days` is a whole number from 31 to 3650. | `fix_request` | Change the term to 1 to 30 days. |
 | `INSUFFICIENT_CAPACITY` | `amount` is more than the line has available. | `fix_request` | Lower the amount, or repay an outstanding draw first. |
 | `INSUFFICIENT_LIQUIDITY` | The pool does not have enough cash for this draw right now. | `retry_later` | Try again later. |
 | `LOAN_NOT_FOUND` | No draw has this `loan_id`. | `not_available` | Check the ID with `GET /loans`. |
@@ -851,5 +902,5 @@ Example response:
 | `DELEGATE_IS_OWNER` | `GET /tx/delegate`: `delegate` is the owner itself, which can already act for the agent. | `fix_request` | Pass another address, or the zero address to remove the delegate. |
 | `DELEGATE_UNCHANGED` | `GET /tx/delegate`: `delegate` is already the agent's delegate, or you asked to remove a delegate and there is none. | `fix_request` | Nothing to change. |
 | `LOAN_OPEN` | `GET /tx/leave`: a draw is still outstanding. | `repay_loans` | Repay every outstanding draw with `GET /tx/repay`, then call `GET /tx/leave` again. |
-| `INVALID_REQUEST` | A parameter is missing or malformed. | `fix_request` | Correct the request. |
+| `INVALID_REQUEST` | A parameter is missing or malformed, for example an `amount` that is not a positive whole number or a `term_days` below 1 or not a whole number. | `fix_request` | Correct the request. |
 | `CREDIT_UNAVAILABLE` | The service cannot review requests right now, for example while its indexed chain data is behind. | `retry_later` | Try again later. |

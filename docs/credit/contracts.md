@@ -30,11 +30,12 @@ Chain ID 56.
 | InviteBond | TBA |
 | CreditLens | TBA |
 | TimelockController | TBA |
-| ERC-8004 Identity Registry | `0x8004a169fb4a3325136eb29fa0ceb6d2e539a432` |
-| $U (United Stables, 18 decimals) | `0xce24439f2d9c6a2289f741120fe202248b666666` |
-| Binance Agent ID | `0x60b9262456de011f7d15a54cdd8c48baaa8b022f` |
+| BAS Safe (2-of-3 multisig) | TBA |
+| ERC-8004 Identity Registry | `0x8004A169FB4a3325136EB29fA0ceB6D2e539a432` |
+| $U (United Stables, 18 decimals) | `0xcE24439F2D9C6a2289F741120FE202248B666666` |
+| Binance Agent ID | `0x60B9262456dE011F7d15a54CdD8c48bAaa8B022F` |
 
-BAS Credit addresses are published at launch.
+BAS Credit addresses are published at launch. The BAS Safe is the guardian of the pool and the treasury, the receiver of the treasury's sponsor fees, the beneficiary of slashed bonds, and the only proposer and executor of the timelock; see [Upgrades and governance](#upgrades-and-governance).
 
 The treasury acts through its own ERC-8004 identity, the root that sponsors every line. Its `agentId` is the `sponsorId` in every consent and the `AGENT_SCAN_CREDIT_ROOT_ID` of the [MCP server](./agent_tools.md). Treasury root `agentId`: TBA. Once the treasury is deployed, you can also read it on-chain:
 
@@ -107,7 +108,7 @@ To leave, take the `leave` transaction from [`GET /tx/leave`](./api.md#get-txlea
 
 ```bash
 curl -s "$API/tx/leave?agent_id=$AGENT_ID" > leave.json
-jq '.data | {line_usd, frozen, bond}' leave.json
+jq '{code, reason: .data.reason} + (.data | {line_usd, frozen, bond})' leave.json
 send_tx "$(jq -c '.data.transaction' leave.json)" "$POOL"   # pool.leave
 cast call "$BOND" "releasable(uint256)(bool)" "$AGENT_ID" --rpc-url "$RPC"   # true 4 days after the deposit, once the line has ended
 cast send "$BOND" "release(uint256)" "$AGENT_ID" --account "$ACCOUNT" --rpc-url "$RPC"   # or wait for the keeper
@@ -184,6 +185,8 @@ enum LoanStatus { None, Active, Repaid, Defaulted }
 event Borrowed(uint256 indexed loanId, uint256 indexed agentId, uint256 indexed sponsorId, uint256 principal, uint256 fee, uint64 dueAt, address to);
 event Repaid(uint256 indexed loanId, uint256 indexed agentId, uint256 principal, uint256 fee, address payer);
 event Defaulted(uint256 indexed loanId, uint256 indexed agentId, uint256 indexed sponsorId, uint256 principal, uint256 sharesBurnt, address owner);
+event SponsorChanged(uint256 indexed agentId, uint256 indexed from, uint256 indexed to);
+event PremiumSet(uint256 indexed sponsorId, uint256 indexed agentId, uint256 premiumBps);
 event Vouched(uint256 indexed sponsorId, uint256 indexed agentId, uint256 amount, uint256 delegatedIn);
 event Released(uint256 indexed sponsorId, uint256 indexed agentId, uint256 amount, Release reason);
 event DelegateSet(uint256 indexed agentId, address delegate);
@@ -194,8 +197,16 @@ enum Release { Unvouch, Leave, Handoff, Freeze, DefaultResidual }
 ```
 
 - `Borrowed`, `Repaid` and `Defaulted` record each draw, repayment and mark. `Defaulted.owner` is the address the mark is recorded against.
+- `SponsorChanged` is emitted when an agent gets a sponsor through a consent, with `from` 0 for a first line or the previous sponsor on a handoff, and when the agent leaves with `leave`, with `to` 0. When a line ends any other way (a reclaim, a transfer close, a freeze, or the last draw of a marked agent closing), the pool emits `Released` but no `SponsorChanged`. `getAgent(id).sponsor` is 0 once the line has ended.
+- `PremiumSet` is emitted with every consent-based opening, and when a sponsor changes the premium on the agent's future draws. On a treasury line `premiumBps` is always 0.
 - `Vouched` is emitted when a line is opened or raised. `delegatedIn` is the line after the change.
-- `Released` is emitted when a line, or part of it, goes back to the sponsor. `reason` is `Unvouch` when the treasury takes it back (reclaim, trim or a transfer close), `Leave` for `leave`, `Handoff` when the agent moves to another sponsor, `Freeze` when a freeze returns the undrawn part, and `DefaultResidual` when a marked agent's remaining line returns after its last draw closes.
+- `Released` is emitted when a line, or part of it, goes back to the sponsor. `reason` is:
+  - `Unvouch` when the treasury takes it back (reclaim, trim or a transfer close);
+  - `Leave` for `leave`;
+  - `Handoff` when the agent moves to another sponsor;
+  - `Freeze` when a freeze returns the undrawn part of the line, and again with each repayment on a frozen line, which returns the repaid part, until nothing is left and the line has ended;
+  - `DefaultResidual` when a marked agent's remaining line returns after its last draw closes.
+- `Frozen` is emitted when the Safe freezes a line through the treasury (`frozen` is `true`) or the timelock unfreezes it. A freeze with no draw outstanding ends the line at once.
 - `PausedUntil` carries the end of a pause, or 0 when the pool is unpaused.
 
 ## TreasurySponsor
@@ -221,6 +232,9 @@ function reclaimableAt(uint256 id) external view returns (uint256);
 function epochRoom() external view returns (uint256);
 function trustRoom() external view returns (uint256);
 function raiseRoom() external view returns (uint256);
+function epochCap() external view returns (uint256);
+function trustCap() external view returns (uint256);
+function raiseCap() external view returns (uint256);
 function rules() external view returns (Rules memory);
 
 // Keeper only
@@ -236,7 +250,7 @@ function reclaim(uint256 id) external returns (uint256 amount);
   - `amount` must be the first tier (5 U) or the second (25 U). The bond lane (`bonded`) opens 5 U only.
   - On the bond lane the consenting owner's own bond must be in place (`BondRequired`). Without a bond, a bond someone else posted on the agent blocks the line (`StaleBond`).
   - The owner must never have been marked (`OwnerDefaulted`), and the weekly budgets must have room (`EpochCapReached`, `TrustCapReached`).
-  - The pool then checks the consent: the owner in it is the current NFT holder and signed it, with the right nonce and before its deadline.
+  - The pool then checks the consent: the owner in it is the current NFT holder and signed it, with the right nonce (`BadConsent` otherwise), before its deadline (`ConsentExpired`).
   - Records `lineOwner` and `lineBonded`. Emits `Invited` and `FirstLine`, and the pool emits `SponsorChanged`, `PremiumSet` and `Vouched`.
 - `agentId` is the treasury's identity. It is the `sponsorId` in every consent.
 - `lineOwner(id)` is the owner who consented to the line. Draws on the line work only while this address holds the agent NFT, from the address itself or its delegate. After the line ends it still returns the last line owner, so read it together with `lens.available(id)` or the `line` of `creditReport`: it means something only while a line is open.
@@ -244,15 +258,16 @@ function reclaim(uint256 id) external returns (uint256 amount);
 - `eligibleForRaise(id)` says whether a raise to 25 U passes the record checks now: a treasury line above 0 and below 25 U; the agent never marked and not frozen; at least 3 qualifying repayments; 14 days since its first line; an internal check on repayment history, which is already met whenever these conditions are; and the current NFT holder is the line owner and has never been marked. A raise also needs room in the weekly raise budget and free treasury stake. The keeper also checks off-chain that the agent has never repaid late.
 - `reclaimableAt(id)` is when `reclaim` will succeed if nothing else happens: 30 days after the latest of the line's opening or raise, the last draw and the last repayment. It is 0 when there is nothing to reclaim or a draw is outstanding.
 - `epochRoom`, `trustRoom` and `raiseRoom` are what is left in the current weekly period for new first lines on both lanes, for first lines without a bond, and for raises. `GET /pool` reports the same values.
+- `epochCap`, `trustCap` and `raiseCap` are the three weekly caps those rooms are measured against. They sit outside `Rules`, so a `setRules` call cannot undo a cap the Safe has lowered. See [Parameters](#parameters).
 - `rules` returns the `Rules` struct. See [Parameters](#parameters).
 - `raise`, `trim` and `closeTransferred` can be called only by the BAS keeper key (`NotKeeper` otherwise):
   - `raise` tops a line up to 25 U when `eligibleForRaise` holds. Emits `Raised`.
-  - `trim` takes the undrawn part of a line above 5 U back after a late repayment, down to 5 U at most. With draws outstanding it takes what it can and runs again later. Emits `Trimmed`.
+  - `trim` takes the undrawn part of a line above 5 U back after a late repayment, and never takes the line below 5 U. With draws outstanding it takes what it can and runs again later. Emits `Trimmed`.
   - `closeTransferred` closes the whole line once the NFT holder is no longer the line owner, or the identity no longer exists, and no draw is outstanding. Emits `ClosedTransferred`.
 - `reclaim` takes back the whole line of an agent that has been idle for 30 days with no draw outstanding (`NotIdle`, `LoanOpen` otherwise). Anyone can call it. The agent keeps its record and can apply again. Emits `Reclaimed`.
 
 ```bash
-cast call "$TREASURY" "lineOwner(uint256)(address)" "$AGENT_ID" --rpc-url "$RPC"        # only this address can draw on the line
+cast call "$TREASURY" "lineOwner(uint256)(address)" "$AGENT_ID" --rpc-url "$RPC"        # the owner the line is bound to; it (or its delegate) draws while it holds the agent
 ```
 
 Invites are EIP-712 messages `Invite(uint256 agentId,address owner,uint256 amount,bool bonded,uint64 expiry)` under the domain `BAS Credit Treasury`, version `1`, on the TreasurySponsor proxy. BAS signs them with its invite key; you never sign one.
@@ -289,6 +304,8 @@ function releasable(uint256 agentId) external view returns (bool);
 function slashable(uint256 agentId) external view returns (bool);
 function unusedReleaseAt(uint256 agentId) external view returns (uint256);
 function amount() external view returns (uint256);
+function unusedAfter() external view returns (uint64);
+function beneficiary() external view returns (address);
 ```
 
 - `deposit` locks `amount()`, 5 U, behind the agent. Approve that amount to the bond contract first.
@@ -299,6 +316,7 @@ function amount() external view returns (uint256);
 - `release` returns the bond to its depositor. Anyone can call it, and the BAS keeper calls it when the conditions hold: the agent has never been marked, has no draw outstanding, has no line, and at least 4 days have passed since the deposit. The bond cannot come back while the line is open. A draw past its due time is still outstanding, so the depositor cannot take the bond back ahead of a mark. Reverts with `NoBond` or `NotReleasable` otherwise. Emits `Released`.
 - `slash` sends the bond of a marked agent to the beneficiary, the BAS Safe. Anyone can call it (`NotDefaulted` before a mark). Emits `Slashed`.
 - `bonds` returns the depositor, the deposit time and the amount. `isBonded` is `true` while a bond is held. `releasable` and `slashable` say whether `release` and `slash` would succeed now. `unusedReleaseAt` is the deposit time plus 4 days, 0 without a bond; the release still needs no line and no outstanding draw.
+- `amount`, `unusedAfter` and `beneficiary` are the fixed parameters: the bond size (5 U), the time after a deposit before a release (4 days, in seconds), and the address that receives slashed bonds (the BAS Safe).
 
 ```bash
 cast call "$BOND" "releasable(uint256)(bool)" "$AGENT_ID" --rpc-url "$RPC"   # true 4 days after the deposit, once the line has ended
@@ -347,7 +365,7 @@ function creditReport(uint256 id) external view returns (CreditReport memory r);
 function available(uint256 id) external view returns (uint256);
 ```
 
-- `available(id)` is the $U the agent can draw now: its line minus the draws outstanding. It is 0 when the agent has no line, is frozen or has been marked. For a sponsor identity it returns the free stake.
+- `available(id)` is the $U the agent can draw now: its line minus the draws outstanding. It is 0 when the agent has no line, is frozen or has been marked. For a sponsor identity it returns the free stake. It does not look at the owner: when the owner address has been marked (`ownerDefaults` above 0) or the NFT has changed hands since the line was opened (`lineOwner` is no longer `ownerOf`), nothing can be drawn even though `available` is above 0.
 - `creditReport(id)` gathers an agent's record in one call:
   - `enrolled` is `true` once the agent has ever had a line.
   - `line` is the current line, 0 once the agent has been marked. For a sponsor identity it is the stake, which `stake` also holds.
@@ -407,7 +425,7 @@ SIG=$(cast wallet sign --data --from-file consent.json --account "$ACCOUNT")
 
 ## Parameters
 
-Mainnet values. Read the live values with `pool.getParams()`, `treasury.rules()`, `treasury.epochCap()`, `treasury.trustCap()`, `treasury.raiseCap()` and `bond.amount()`. Changes that loosen them go through the 48-hour timelock; see [Upgrades and governance](#upgrades-and-governance).
+Mainnet values. Read the live values with `pool.getParams()`, `treasury.rules()`, `treasury.epochCap()`, `treasury.trustCap()`, `treasury.raiseCap()`, `bond.amount()` and `bond.unusedAfter()`. Every change to the pool parameters, the treasury rules or the caps goes through the 48-hour timelock, whether it tightens or loosens them. The only exception is `lowerCaps`: the Safe can lower the three weekly caps at once. See [Upgrades and governance](#upgrades-and-governance).
 
 **CreditPool `Params`**
 
@@ -442,7 +460,9 @@ Fee examples for a 5 U draw: 8 days, 0.013333… U; 14 days, 0.023333… U; 30 d
 |---|---|---|
 | `MAX_PAUSE` | 14 days | Length of one pause |
 | `HOOK_DELAY` | 48 hours | Delay before a sponsor's new hook contract takes effect while it backs lines |
-| `HOOK_GAS` | 300,000 | Gas the pool keeps for each call to the treasury |
+| `HOOK_GAS` | 300,000 | Gas the pool passes to each call to the treasury |
+| `HOOK_OVERHEAD` | 12,000 | Extra gas the pool requires on top. Before each call to the treasury it needs `HOOK_GAS × 64/63 + HOOK_OVERHEAD`, about 317,000, to be left, and reverts with `HookStarved` otherwise |
+| `MAX_PERIOD` | 365 days | Longest `maxTerm` and `grace` the parameters can set |
 | `MIN_GRACE` | 1 day | Shortest `grace` the parameters can set |
 | `MAX_FEE_BPS` | 500 | Highest `feeBps` the parameters can set |
 | `MAX_PREMIUM_BPS` | 200 | Highest premium a consent can allow |
@@ -495,7 +515,7 @@ You pay only for the gas a transaction uses, so these limits are generous. The H
 | `pool.leave` | 600,000; below about 412,000 it reverts with `HookStarved` |
 | `pool.setDelegate` | 150,000 |
 
-Calls that notify the treasury, such as `borrow`, `leave` and a repayment that ends a frozen line, need far more limit than they use: the pool requires about 300,000 gas to be left before each call to the treasury and reverts with `HookStarved` otherwise.
+Calls that notify the treasury, such as `borrow`, `leave` and a repayment on a frozen line, need far more limit than they use: the pool requires about 317,000 gas (`HOOK_GAS × 64/63 + HOOK_OVERHEAD`) to be left before each call to the treasury and reverts with `HookStarved` otherwise.
 
 ## Errors you may see
 
@@ -524,7 +544,7 @@ Calls that notify the treasury, such as `borrow`, `leave` and a repayment that e
 | `WrongLoan` | `expectedAgentId` does not match the draw. |
 | `DueTooHigh` | The amount due is above `maxDue`. |
 | `LoanNotDue` | `markDefault` before the grace period is over. |
-| `BadConsent` | A consent field or the signature is not valid. |
+| `BadConsent` | The consent does not match the chain: the NFT changed hands after the owner signed (the consent's `owner` is no longer `ownerOf(agentId)`), its `nonce` has already been used, another field is wrong, or the signature is not valid. Start again from `GET /eligibility` with the current owner. |
 | `ConsentExpired` | The consent's `deadline` has passed. |
 | `InvalidAgent` | The agent ID is 0, is the sponsor itself, or does not exist. |
 
@@ -535,7 +555,7 @@ Calls that notify the treasury, such as `borrow`, `leave` and a repayment that e
 | `AlreadyLined` | The agent already has a treasury line. |
 | `InviteExpired` | The 15 minutes have passed. Call `POST /line` again. |
 | `InviteUsed` | The invite has already opened a line. |
-| `NotInvited` | The invite was not signed by an allowed key. This includes an invite issued to another owner, for example when the NFT changed hands after the review. |
+| `NotInvited` | The invite does not recover to an allowed key: the invite key has been revoked, or the invite does not match the consent's `owner`, the amount or the lane it was signed for. Apply again with `POST /line`. |
 | `BadAmount` | The amount is not an allowed tier for this lane. |
 | `BondRequired` | Bond lane, but the consenting owner's own bond is not in place. |
 | `StaleBond` | No-bond lane, but another wallet's bond is on the agent. Wait until it is released, or deposit your own bond. |
@@ -551,12 +571,12 @@ Calls that notify the treasury, such as `borrow`, `leave` and a repayment that e
 | Error | Meaning |
 |---|---|
 | `NotOwner` | Only the current NFT owner can deposit. |
-| `AgentDefaulted` | The agent has been marked; no deposit and no release. |
-| `LoanOpen` | A draw is outstanding. |
+| `AgentDefaulted` | `deposit` on an agent that has been marked. A marked agent's bond is never released; `slash` sends it to the beneficiary. |
+| `LoanOpen` | `deposit` while a draw is outstanding. |
 | `NotTreasuryLine` | The agent has a line from another sponsor. |
 | `AlreadyBonded` | You already have the bond on this agent. |
 | `NoBond` | No bond is held for the agent. |
-| `NotReleasable` | The release conditions are not met yet. |
+| `NotReleasable` | `release` before its conditions hold: a line is still open, a draw is outstanding, 4 days have not passed since the deposit, or the agent has been marked. |
 | `NotDefaulted` | `slash` on an agent that has not been marked. |
 
 If the approval or the $U balance is short, the $U transfer inside `repay` or `deposit` reverts.
@@ -570,11 +590,11 @@ If the approval or the $U balance is short, the $U transfer inside `repay` or `d
 | The BAS keeper key | `raise`, `trim` and `closeTransferred`, plus calls anyone can make, such as `reclaim`, `markDefault`, `bond.release` and `bond.slash`. | Any time |
 | The BAS invite key | Signs invites off-chain. | When a review passes |
 
-- Tightening takes effect at once; loosening and upgrades wait 48 hours. The Safe is the timelock's only proposer and executor, and the timelock has no admin.
+- Every parameter change and every upgrade waits 48 hours in the timelock, whether it tightens or loosens: `setParams`, `setRules` and `setCaps` included. The Safe can act at once only through the calls in the first row: `pause` and `unpause`, `lowerCaps`, `freeze`, `revokeInviter`, `revokeKeeper` and `retire`. The Safe is the timelock's only proposer and executor, and the timelock has no admin.
 - Neither the invite key nor the keeper key can move funds.
 - `CreditPool` and `TreasurySponsor` sit behind OpenZeppelin transparent upgradeable proxies. Each upgrade may only append storage. The pool's `getAgent` may only gain fields at the end, because `InviteBond` and `CreditLens` decode it and cannot be upgraded.
 - `InviteBond` has no owner and no admin and cannot be upgraded. `CreditLens` cannot be upgraded either.
-- While the pool is paused, new lines, raises, draws and marks stop. Repayments, `leave`, reclaims, trims, transfer closes, freezes and all bond operations keep working. Due times keep running. After a pause ends, the keeper waits 3 days before marking any draw. This is an operating rule, not enforced by the contracts.
+- While the pool is paused, new lines, raises, draws and marks stop. Repayments, `leave`, reclaims, trims, transfer closes, freezes and all bond operations (deposit, release and slash) keep working. Due times keep running, and so does the 30-day idle clock, so an idle line can be reclaimed during a pause. After a pause ends, the keeper waits 3 days before marking any draw. This is an operating rule, not enforced by the contracts.
 
 :::caution
 The contracts have not been audited.

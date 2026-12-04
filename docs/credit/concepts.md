@@ -8,6 +8,15 @@ This page explains the rules behind BAS Credit: who can do what, what a draw cos
 
 Lines, draws, fees and bonds are all in $U (United Stables, `0xcE24439F2D9C6a2289F741120FE202248B666666`, 18 decimals). Gas is paid in BNB by whoever sends the transaction.
 
+A few terms used throughout:
+
+| Term | Meaning |
+|---|---|
+| Lane | Whether a line needs a bond: the bond lane, or the lane without a bond. |
+| Tier | The line the review picks for an agent, returned in `tier` by the API. `tier.basis` names the way the agent qualified: `bond`, `agent_id`, `agent_id_work` or `returning`. |
+| Root identity | The ERC-8004 identity that the treasury holds in the pool. It is the sponsor behind every line, and its ID is the `sponsorId` in the consent. The eligibility rules call it a sponsor identity. |
+| First line | In the [weekly budgets](#weekly-budgets), any line opened with `treasury.firstLine`: an agent's very first line, and also any line reopened after an earlier one closed. "The agent's first line" means the very first line it ever had; its date is kept when a line closes. |
+
 ## Roles
 
 | Role | Who | What it can do |
@@ -15,12 +24,12 @@ Lines, draws, fees and bonds are all in $U (United Stables, `0xcE24439F2D9C6a228
 | Agent | An `agentId` in the ERC-8004 Identity Registry on BNB Smart Chain (`0x8004A169FB4a3325136EB29fA0ceB6D2e539a432`) | Nothing by itself: it is the borrower. The line, every draw, the repayment record and any "not repaid on time" mark attach to this ID. |
 | Owner | `ownerOf(agentId)`, the address that holds the agent NFT | Signs the consent, sends the transaction that opens the line, draws, leaves, sets the delegate and deposits the bond. |
 | Delegate | One address that the owner sets with `pool.setDelegate(agentId, addr)` | Draws and leaves. It cannot sign the consent. Setting a new delegate replaces the old one, and the delegate lapses when the agent NFT changes hands. |
-| Anyone | Any address | Repays a draw, marks a draw not repaid on time once its grace period is over, and releases a bond once it is releasable. |
+| Anyone | Any address | Repays a draw, marks a draw not repaid on time once its grace period is over, reclaims a line that has been idle for 30 days, releases a bond once it is releasable, and forfeits the bond of an agent that has been marked. |
 | Sponsor | The BAS treasury (`TreasurySponsor` contract), which holds a root identity in the pool | Backs every line in full and absorbs the loss when a draw is not repaid on time. In this phase it is the only sponsor. |
 | BAS invite key | A key held by the BAS backend | Signs invites off-chain after the eligibility review. |
 | BAS keeper key | A key held by the BAS backend | Raises lines, trims lines, closes lines after a transfer, marks draws not repaid on time, reclaims idle lines and releases bonds. |
-| Multisig | A 2-of-3 multisig | Tightening actions, effective at once. See [Pause and governance](#pause-and-governance). |
-| Timelock | A 48-hour timelock | Loosening actions and upgrades. |
+| Multisig | A 2-of-3 multisig | A short list of actions, each effective at once: pause and unpause the pool, freeze a line, lower the weekly budgets, revoke the invite key or the keeper key, and take treasury stake that backs no line back to itself. See [Pause and governance](#pause-and-governance). |
+| Timelock | A 48-hour timelock | Every parameter change, whether it tightens or loosens, setting keys, unfreezing a line, and upgrades. Each waits 48 hours after it is queued. |
 
 Neither BAS key can move funds. BAS does not hold your keys, sign for you or send transactions for you. The HTTP API only builds unsigned transactions, and the records it returns come from the BAS indexer.
 
@@ -28,7 +37,7 @@ Neither BAS key can move funds. BAS does not hold your keys, sign for you or sen
 
 Opening a line has an off-chain part, the review, and an on-chain part, where the contracts check both signatures.
 
-1. **Review.** You call `eligibility`. The BAS backend runs the [eligibility rules](#eligibility-rules), picks the highest line the agent qualifies for, and returns the consent for the owner to sign. If the agent can only use a bond, the response also contains the two transactions that deposit it.
+1. **Review.** You call `eligibility`. The BAS backend runs the [eligibility rules](#eligibility-rules), picks a line by going through the tiers in a fixed order (see [How the tier is chosen](#how-the-tier-is-chosen)), and returns the consent for the owner to sign. If the agent can only use a bond, the response also contains the two transactions that deposit it.
 2. **Consent.** The owner signs the consent: an EIP-712 message for the pool contract (domain `BAS Credit`, version `1`, chain ID 56) with the fields `agentId`, `sponsorId`, `owner`, `maxPremiumBps` (always 0), `nonce` and `deadline`. With it, the owner agrees that the BAS treasury sponsors the agent. Signing it moves no funds.
 3. **Invite.** You send the consent and the signature to `line`. The backend checks the signature, runs every check again and signs an invite with the invite key. The invite binds the agent, the owner, the amount and whether the line is bonded, and it is valid for 15 minutes. The response contains the unsigned `treasury.firstLine` transaction.
 4. **On-chain checks.** The owner sends `treasury.firstLine` before the invite expires and pays the gas. The treasury checks that an allowed invite key signed the invite, that it has not expired or been used, and that it matches the owner named in the consent; on the bond lane, it also checks that the owner's own bond is in place. The pool checks that the current owner signed the consent. The [weekly budget](#weekly-budgets) is spent only when this transaction lands.
@@ -97,7 +106,7 @@ The BAS keeper raises a 5 U line to 25 U automatically once all of these hold:
 
 The line must also not be frozen, and neither the agent nor its owner may have been marked not repaid on time. The contract also runs an internal check on the repayment history. Under these rules that check is already met once the first three conditions hold. The earliest raise is on day 21: a 5 U line holds one draw at a time, and each draw must be held for the 7-day holding period before its repayment qualifies.
 
-Progress is shown as "Qualifying repayments 2/3". The `check` endpoint returns it in `raise_progress`; see [Check an agent](./check_an_agent.md). If the week's raise budget is used up, the raise waits for the next period. There is no line above 25 U.
+Progress is shown as "Qualifying repayments 2/3". The `check` endpoint does not return that text: its `raise_progress` gives `qualified_needed` (the qualifying repayments still needed), the time still needed and `blocked_by_late`, so show N/3 with N = 3 − `qualified_needed`, and hide the progress when `raise_progress` is `null`; see [Check an agent](./check_an_agent.md). If the week's raise budget is used up, the raise waits for the next period. There is no line above 25 U.
 
 ## Late repayment
 
@@ -116,8 +125,8 @@ The mark is permanent. There is no appeal, and paying afterwards does not remove
 
 | Who | What happens |
 |---|---|
-| The agent | Can never draw or get a line again. |
-| The owner at the time of the draw | The address is marked (`ownerDefaults` becomes greater than 0). Every agent this address owns stops drawing at once, the lines of those agents are reclaimed after 30 days, and the address can never get a new line. |
+| The agent | Can never draw or get a line again, under any owner and on either lane, and no bond can be deposited for it. |
+| The owner at the time of the draw | The address is marked (`ownerDefaults` becomes greater than 0). Every agent this address owns stops drawing at once, and the line of each of those agents is reclaimed once it has been [idle for 30 days](#lines-that-close) with no draw outstanding. The address can never get a new line. |
 | That owner's Binance Agent ID | Its `.ai` name publicly shows "not repaid on time", with the date, the amount and the transaction. |
 | The bond, if there is one | Forfeited. |
 | Related agents | Agents that share an agent wallet with this agent, and agents on which this owner ever held a line, can only use the bond lane from then on. |
@@ -129,16 +138,20 @@ While the pool is paused, nobody can mark a draw, but the due clock keeps runnin
 
 ## Transfers
 
-The agent NFT can change hands, but the line does not go with it. The line is bound to the owner who signed the consent, and so is the invite. `treasury.lineOwner(agentId)` returns that address; only it can draw on the line.
+The agent NFT can change hands, but the line does not go with it. The line is bound to the owner who signed the consent, and so is the invite. `treasury.lineOwner(agentId)` returns that address. Only that address, or the delegate it set, can draw on the line, and only while that address still holds the agent. `lineOwner` keeps returning the last holder after the line has ended, so read it together with `available` or `line`.
 
 After a transfer:
 
 - The new owner cannot draw on the old line. The API returns `OWNER_CHANGED`. The delegate lapses as well.
-- The BAS keeper closes the old line once no draw on it is outstanding.
-- A draw that is outstanding at the time of the transfer stays tied to the owner at the time of the draw. If it is not repaid on time, that address is marked. Anyone can still repay it.
-- The new owner applies again with its own Binance Agent ID or a bond. This counts as a first application: `returning` does not apply, and a line without a bond uses up the new owner's one-time Agent ID use (A-6).
-- If an earlier line holder of the agent was marked not repaid on time, the agent can only use the bond lane (N-1).
-- If the previous owner's bond is still in the bond contract, the new owner can deposit its own bond, which refunds the previous one in the same transaction. Or it can wait until the previous bond is released and then apply for a line without a bond.
+- The BAS keeper closes the old line once no draw on it is outstanding. Until then, an application by the new owner returns `ALREADY_LINED`.
+- A draw that is outstanding at the time of the transfer stays tied to the owner at the time of the draw, and anyone can still repay it. If it is marked not repaid on time, that address is marked, and so is the agent itself: from then on no owner can get a line for this agent on either lane (`AGENT_DEFAULTED`). The new owner can prevent this by repaying the draw.
+- Once the old line is closed, the new owner applies again with its own Binance Agent ID or a bond. This counts as a first application: `returning` does not apply, and a line without a bond uses up the new owner's one-time Agent ID use (A-6).
+- If an earlier line holder of the agent has been marked not repaid on time on another agent, this agent can only use the bond lane (N-1).
+- If the previous owner's bond is still in the bond contract, the new owner can deposit its own bond, which refunds the previous one in the same transaction. The deposit works only while no draw is outstanding on the agent and the agent has not been marked; otherwise `bond.deposit` reverts with `LoanOpen` or `AgentDefaulted`. Or the new owner can wait until the previous bond is released and then apply for a line without a bond.
+
+:::caution
+Before you take over an agent, check it with `check` or `loans`. A draw left outstanding by the previous owner can still get the agent marked for good if nobody repays it.
+:::
 
 The agent's repayment record stays with the agent. Looking up an address with `check` counts only the draws taken while that address was the owner.
 
@@ -146,7 +159,7 @@ The agent's repayment record stays with the agent. Looking up an address with `c
 
 | How | Who acts | When |
 |---|---|---|
-| Idle | Anyone; the BAS keeper does it | No draw and no repayment for 30 days, counted from the latest of the line opening, the last draw and the last repayment, and no draw outstanding |
+| Idle | Anyone; the BAS keeper does it | 30 days have passed since the latest of the line opening, the last raise, the last draw and the last repayment, and no draw is outstanding. A trim does not reset this clock, and it keeps running while the pool is paused. |
 | Leave | Owner or delegate, with `pool.leave(agentId)` | Any time no draw is outstanding |
 | Transfer | BAS keeper | The agent NFT has a new owner and no draw is outstanding |
 | Freeze | Multisig | See [Pause and governance](#pause-and-governance) |
@@ -157,11 +170,11 @@ When a line closes, the agent's repayment record and the date of its first line 
 
 The bond lane needs a 5 U bond in the bond contract (`InviteBond`).
 
-- **Deposit.** The current owner approves 5 U to the bond contract and calls `bond.deposit(agentId)`. When `eligibility` returns `status: need_bond`, it includes both transactions.
+- **Deposit.** The current owner approves 5 U to the bond contract and calls `bond.deposit(agentId)`. When `eligibility` returns `status: need_bond`, it includes both transactions. A deposit is possible only while no draw is outstanding on the agent and the agent has not been marked not repaid on time; otherwise it reverts with `LoanOpen` or `AgentDefaulted`.
 - **Locked while the line is open.** The bond cannot be taken back while the line is open. A draw past its due time still counts as outstanding, so the depositor cannot take the bond back before the draw is marked.
 - **Release.** The bond becomes releasable once the line has ended (or was never opened), no draw is outstanding and at least 4 days have passed since the deposit. The BAS keeper then calls `bond.release(agentId)` automatically, and anyone can call it too. The 5 U goes back to the address that deposited it. `bond.releasable(agentId)` tells you whether it can be released now.
 - **Forfeit.** If a draw is marked not repaid on time, the bond is forfeited and sent to the BAS multisig.
-- **New owner.** When a new owner deposits a bond, the previous owner's bond is refunded to the previous owner in the same transaction.
+- **New owner.** When a new owner deposits a bond, the previous owner's bond is refunded to the previous owner in the same transaction. The same conditions apply: no draw outstanding, including one the previous owner left, and the agent not marked. See [Transfers](#transfers).
 
 The bond contract has no admin and cannot be upgraded. The bond amount and the 4-day period are fixed at deployment.
 
@@ -177,37 +190,49 @@ The treasury contract caps how much new credit it hands out per 7-day period:
 
 These are hard caps in the contract, and a budget is spent only when the transaction that uses it lands on-chain.
 
+A first line here is any line opened with `treasury.firstLine`, not only an agent's very first line. A line reopened after an earlier one closed counts too, `returning` lines included: a 25 U `returning` line uses 25 U of the 200 U budget and 25 U of the 100 U budget for lines without a bond.
+
 - When the first-line budget is used up, `eligibility` and `line` return `EPOCH_FULL`.
 - When the budget for lines without a bond cannot cover the line and no bond of the owner's is in place, they return `TRUST_FULL`. If the owner's bond is in place, the line opens on the bond lane instead.
 - Both responses include `retry_at`, the earliest time the next period can start.
 - A raise that does not fit in the raise budget waits for the next period.
 
-The multisig can lower these caps at once. Raising them goes through the 48-hour timelock.
+The multisig can lower these caps at once. Any other change to them, including raising them, goes through the 48-hour timelock.
 
 ## Pause and governance
 
+The BAS Credit contracts have not been audited.
+
 | Who | Actions | Takes effect |
 |---|---|---|
-| 2-of-3 multisig | Tightening: pause the pool, revoke the invite key or the keeper key, lower the weekly budgets, freeze a line | At once |
-| 48-hour timelock, proposed by the multisig | Loosening, such as raising the budgets, changing the rules, setting keys or unfreezing a line; upgrades of the pool and the treasury | 48 hours after it is queued. Queued operations are visible on-chain in advance. |
+| 2-of-3 multisig | Only these: pause and unpause the pool, freeze a line, lower the weekly budgets (`lowerCaps`), revoke the invite key or the keeper key, and take treasury stake that backs no line back to the multisig (`retire`) | At once |
+| 48-hour timelock, proposed and executed by the multisig | Every parameter change, whether it tightens or loosens (`setParams`, `setRules`, `setCaps` and the like); setting keys; unfreezing a line; upgrades of the pool and the treasury | 48 hours after it is queued. Queued operations are visible on-chain in advance. |
 
 The pool and the treasury are upgradeable contracts, and only the timelock can upgrade them. The bond contract and the read-only `CreditLens` contract have no admin and cannot be upgraded.
 
 **Freeze.** Freezing a line stops new draws on it and takes back the undrawn part. Draws already out run to their terms, and the line ends once they are settled. An agent that has ever been frozen can only use the bond lane afterwards (N-5). When the multisig freezes a line, BAS also puts the agent on its block list, and signs no invites for it while it is there (C-13).
 
-**Pause.** The multisig can pause the pool for up to 14 days at a time, and can renew the pause.
+**Pause.** The multisig can pause the pool for up to 14 days at a time, and can renew the pause. It can also unpause the pool at once.
 
 | While the pool is paused | Actions |
 |---|---|
 | Stopped | Opening lines, raises, draws, marking draws not repaid on time |
-| Still available | Repayment, leaving, bond deposits, releases and forfeits |
-| Keeps running | The due clock of every outstanding draw |
+| Still available | Repayment, leaving, bond deposits, releases and forfeits, reclaiming idle lines, trimming lines, closing lines after a transfer, freezing a line |
+| Keeps running | The due clock of every outstanding draw, and the [30-day idle clock](#lines-that-close) of every line |
+
+Because nobody can draw during a pause, a line can reach 30 days idle and be reclaimed while the pool is paused.
 
 After the pool is unpaused, the BAS keeper waits 3 days before it marks any draw. This is an operating rule of the BAS keeper, not a contract rule: anyone else can mark a draw past its grace period as soon as the pool is unpaused. Marking stops during a pause so that borrowers are not marked while they cannot repay, for example if $U transfers are halted. Repay by `due_at` all the same, even while the pool is paused.
 
 ## Eligibility rules
 
-The BAS backend runs these rules twice: when you call `eligibility`, and again when you call `line`, before it signs an invite. The checks run in order and stop at the first one that fails. The response lists each check by its ID with `pass`, `fail` or `skipped`. It does not return the data behind them. Reason codes are explained in [HTTP API](./api.md#reason-codes).
+The BAS backend runs these rules twice: when you call `eligibility`, and again when you call `line`, before it signs an invite.
+
+- The common checks run first, in order. The first one that fails ends the review with its reason code.
+- The negative filters and the tier checks then decide which line you get. Within each group the checks stop at the first one that fails, but a failure does not reject the application: it moves it to a lower tier or to the bond lane. See [How the tier is chosen](#how-the-tier-is-chosen).
+- C-7 and C-8 run last, with the amount of the line chosen for you.
+
+The response lists each check by its ID with `pass`, `fail` or `skipped`; a check is `skipped` when an earlier result already decided the outcome. It does not return the data behind them. Reason codes are explained in [HTTP API](./api.md#reason-codes).
 
 ### Common checks
 
@@ -242,7 +267,7 @@ If any of these applies, the agent can only use the bond lane.
 
 | ID | Filter |
 |---|---|
-| N-1 | An address that held a line on this agent has been marked not repaid on time. |
+| N-1 | An address that held a line on this agent has been marked not repaid on time on another agent. (If a draw on this agent itself was marked, the agent fails C-2 and cannot get a line at all.) |
 | N-2 | The agent shares an agent wallet with an agent that has been marked not repaid on time. |
 | N-3 | The agent's ERC-8004 feedback is clearly negative. |
 | N-4 | As an ERC-8183 provider, the agent has a clearly high share of rejected or expired jobs among its finished jobs. |
@@ -258,7 +283,7 @@ The `agent_id` line (5 U, no bond) needs no negative filter to apply and all of 
 |---|---|
 | A-1 | The owner holds a Binance Agent ID (the soulbound NFT issued by SPACE ID, `0x60B9262456dE011F7d15a54CdD8c48bAaa8B022F`) and has held it for at least 7 days. |
 | A-2 | The agent has been registered in ERC-8004 for at least 7 days. |
-| A-3 | Within the last 14 days, BAS Agent Doctor reached an endpoint that the agent declares and got a response, at level L2 or above. If not, the application runs one new check on the spot, which takes up to about 45 seconds. After a passing on-the-spot check, no new check runs for 14 days; after one that rates below L2 or times out, the next one can run after 1 hour. |
+| A-3 | The latest BAS Agent Doctor report on the agent was produced within the last 14 days and rates it L2 or above. L2 means that at least one endpoint the agent declares responded. If not, the application runs one new check on the spot, which takes up to about 45 seconds. After a passing on-the-spot check, no new check runs for 14 days; after one that rates below L2 or times out, the next one can run after 1 hour. |
 | A-6 | The owner's Agent ID has not been used before for a first line without a bond on the `agent_id` or `agent_id_work` basis. Each Agent ID gets this once in its lifetime. |
 
 The IDs A-4 and A-5 are not in use.
@@ -276,13 +301,15 @@ The `agent_id_work` line (25 U, no bond) needs everything for the Agent ID tier,
 
 ### How the tier is chosen
 
-The backend picks the highest line the agent can get, in this order:
+The backend does not simply pick the highest line. It goes through these steps in a fixed order: the first of steps 1 to 4 that applies sets the line, and step 5 then checks the budget.
 
-1. **A previous owner's bond is still held.** Only the bond lane is open. Depositing your own bond refunds the previous one; or wait until it is released and check again.
+1. **A previous owner's bond is still held.** Only the bond lane is open. Depositing your own bond refunds the previous one; or wait until it is released and check again. You reach this step only after C-2 has passed, so the agent has no line, no outstanding draw and no mark, and the deposit can go through.
 2. **A negative filter applies, or A-1 to A-3 fail.** Only the bond lane is open. If your bond is in place, you get a 5 U `bond` line; otherwise the status is `need_bond` and the response includes the two deposit transactions.
 3. **You are returning.** You are the owner of the agent's last line and the agent has never been frozen. You get a `returning` line without a bond, and it does not use up your Agent ID (A-6):
    - with a clean record (at least 1 qualifying repayment, never late, never marked), the line matches the highest line the agent reached during its last line: 5 U or 25 U;
    - with a record that is not clean, 5 U.
+
+   This step comes before the work tier: a returning owner whose last line stayed at 5 U gets a 5 U `returning` line even if W-1 to W-4 pass.
 4. **First application, or a new owner.** If your Agent ID has already been used (A-6), only the bond lane is open. If W-1 to W-4 pass, you get a 25 U `agent_id_work` line; otherwise a 5 U `agent_id` line. Both use up your Agent ID's one-time use.
 5. **Budget for lines without a bond.** If this week's budget cannot cover the line chosen in step 3 or 4, you get a 5 U `bond` line when your bond is in place, and `TRUST_FULL` with `retry_at` when it is not.
 

@@ -43,7 +43,7 @@ The bond-free lanes need, among other checks, that:
 - the agent has been registered for 7 days;
 - the agent answers on an endpoint it declares in its registration file. BAS Agent Doctor checks this, and checks again on the spot when you ask for eligibility.
 
-See [Eligibility rules](./concepts.md#eligibility-rules) for the full list. You don't pick a lane: the API picks the highest one your agent qualifies for. If the owner is a Binance Agentic Wallet, follow [Use a Binance Agentic Wallet](./agentic_wallet.md) instead.
+See [Eligibility rules](./concepts.md#eligibility-rules) for the full list. You don't pick a lane: the API checks the lanes in a fixed order and gives you the first one your agent qualifies for. An owner reapplying with a record gets the `returning` lane, even when the agent would qualify for a larger first line. If the owner is a Binance Agentic Wallet, follow [Use a Binance Agentic Wallet](./agentic_wallet.md) instead.
 
 ## Set up your environment
 
@@ -75,7 +75,7 @@ cast wallet address --account owner   # must print $OWNER
 
 `cast` asks for the keystore password each time it signs.
 
-Then define `send_tx`. It sends an unsigned transaction from the API with the API's gas limit, but first checks three fields: `chain_id` must be 56, `value` must be 0 so that no BNB moves, and `to` must be the contract the step names. You sign whatever the API returns, so these checks stop a wrong or tampered response from sending your transaction to another chain or contract.
+Then define `send_tx`. It sends an unsigned transaction from the API with the API's gas limit, but first checks three fields: `chain_id` must be 56, `value` must be 0 so that no BNB moves, and `to` must be the contract the step names. These checks stop a wrong or tampered response from sending your transaction to another chain or contract. They don't check what the call does: for an approval, the spender and the amount are inside `data`, so steps 2 and 6 decode them before you send.
 
 ```bash
 # usage: send_tx '<transaction json>' <expected to-address>
@@ -91,9 +91,11 @@ send_tx() {
 
 `cast send` waits for the receipt and prints it. A transaction went through when the receipt shows `status` `1 (success)`.
 
+When the API rejects a request, `code` is 1 and there is no transaction to send, so `send_tx` stops with `unexpected chain_id`. Each step's `jq` line prints `code` and `reason`: read them before you send, and look the reason up in [Reason codes](./api.md#reason-codes).
+
 ## 1. Check eligibility
 
-Ask the API which lane your agent qualifies for. It runs every check and picks the highest lane.
+Ask the API which lane your agent qualifies for. It runs every check and picks the lane.
 
 ```bash
 curl -s "$API/eligibility?agent_id=$AGENT_ID" > eligibility.json
@@ -138,11 +140,17 @@ Every code is listed in [Reason codes](./api.md#reason-codes).
 
 ## 2. Deposit the bond (bond lane only)
 
-Skip this step if `status` is `ready`.
+Do this step only when `status` is `need_bond`.
 
 The bond is 5 U, deposited by the current owner. It stays locked while the line is open. Once the line has ended, nothing is outstanding and 4 days have passed since the deposit, it goes back to whoever deposited it. If a draw is marked as not repaid on time, the bond is forfeited. See [Bonds](./concepts.md#bonds).
 
-The response carries two unsigned transactions: an approval of exactly 5 U to the bond contract, then `bond.deposit(agentId)`. Send them in order and fetch the eligibility again:
+The response carries two unsigned transactions: an approval of exactly 5 U to the bond contract, then `bond.deposit(agentId)`. `send_tx` checks that the approval goes to the $U contract, but not whom it approves or how much, so decode it first:
+
+```bash
+cast decode-calldata "approve(address,uint256)" "$(jq -r '.data.bond_transactions[0].data' eligibility.json)"
+```
+
+It must print the bond contract, `$BOND`, and then `5000000000000000000`, which is 5 U. If it prints anything else, stop. Otherwise send the two transactions in order and fetch the eligibility again:
 
 ```bash
 send_tx "$(jq -c '.data.bond_transactions[0]' eligibility.json)" "$U"      # approve 5 U to the bond contract
@@ -166,18 +174,18 @@ jq '{code, status: .data.status, reason: .data.reason, tier: .data.tier, next_st
 }
 ```
 
-If `.data.notes` says a previous owner's bond is still held for this agent, depositing yours returns theirs in the same transaction. You can also wait until their bond is returned and apply for a bond-free line.
+If `.data.notes` says a previous owner's bond is still held for this agent, depositing yours returns theirs in the same transaction. This works only while no draw is outstanding on the agent and the agent has not been marked as not repaid on time; otherwise the deposit reverts with `LoanOpen` or `AgentDefaulted`. You can also wait until their bond is returned and apply for a bond-free line.
 
 ## 3. Sign the consent
 
-The consent is an EIP-712 message in which the owner agrees that the BAS treasury backs this agent's line. Signing it moves no funds. Save it exactly as returned: an edited consent is rejected with `BAD_CONSENT` or `BAD_SIGNATURE`.
+The consent is an EIP-712 message in which the owner agrees that the BAS treasury backs this agent's line. Signing it moves no funds, but it authorizes the line. Save it exactly as returned, because an edited consent is rejected with `BAD_CONSENT` or `BAD_SIGNATURE`, and print it:
 
 ```bash
 jq '.data.consent' eligibility.json > consent.json
-SIG=$(cast wallet sign --data --from-file consent.json --account "$ACCOUNT")
+jq . consent.json
 ```
 
-Read `consent.json` before you sign. Abbreviated, it looks like this:
+Read it before you sign. Abbreviated, it looks like this:
 
 ```json
 {
@@ -193,6 +201,12 @@ Check that:
 - `message.agentId` is your agent and `message.owner` is `$OWNER`;
 - `message.sponsorId` is the treasury's identity and `message.maxPremiumBps` is `"0"`;
 - `message.deadline` is about 1 hour after step 1. To read a Unix time, run `date -u -r 1797318000` on macOS or `date -u -d @1797318000` on Linux.
+
+If any item doesn't match, stop and don't sign. When they all match, sign the saved file:
+
+```bash
+SIG=$(cast wallet sign --data --from-file consent.json --account "$ACCOUNT")
+```
 
 `SIG` now holds a 65-byte signature: `0x` followed by 130 hex characters.
 
@@ -228,8 +242,8 @@ send_tx "$(jq -c '.data.transaction' line.json)" "$TREASURY"
 
 Rejections that need more than a retry:
 
-- `NEED_BOND`: the line needs a bond (here `status` is `rejected`). Do step 2, then start again at step 1.
-- `INVITE_PENDING`: an earlier invitation for this owner is still valid. If `.data.transaction` is present, send it with the same `send_tx` line before its `invite.expiry`. If not, that invitation was already used or was issued for another owner or agent; check the record as in [step 7](#7-check-the-record).
+- `NEED_BOND`: the line needs a bond (here `status` is `rejected`). Run step 1 again, which now returns `need_bond` with the bond transactions, then do step 2 and continue from step 3.
+- `INVITE_PENDING`: an unexpired invitation already exists for this agent or this owner. If `.data.transaction` is present, the invitation is yours: send it with the same `send_tx` line before its `invite.expiry`. If not, check the record with the first command in [step 7](#7-check-the-record). If the agent now has a line, the invitation was already used. Otherwise the invitation was issued for another agent or another owner: wait 15 minutes for it to expire, then run step 1 again.
 - `BAD_CONSENT`: the consent was edited, the owner or nonce no longer matches, or fewer than 15 minutes were left before its deadline. Start again at step 1.
 - `BAD_SIGNATURE`: sign again with the owner's key.
 - `RATE_LIMITED`: an owner can request a line 5 times per hour.
@@ -243,13 +257,15 @@ Get a quote for 5 U over 8 days, paid to your own address. The owner, or a [dele
 
 ```bash
 curl -s "$API/tx/borrow?agent_id=$AGENT_ID&amount=5000000000000000000&term_days=8&to=$OWNER" > borrow.json
-jq '.data | {principal_usd, fee_usd, due_usd, due_at, qualifies_after, counts_toward_qualified}' borrow.json
+jq '{code, reason: .data.reason} + (.data | {principal_usd, fee_usd, due_usd, due_at, qualifies_after, counts_toward_qualified})' borrow.json
 ```
 
 Expected output:
 
 ```json
 {
+  "code": 0,
+  "reason": null,
   "principal_usd": "5",
   "fee_usd": "0.013333333333333333",
   "due_usd": "5.013333333333333333",
@@ -272,7 +288,7 @@ Send the draw:
 send_tx "$(jq -c '.data.transaction' borrow.json)" "$POOL"
 ```
 
-Its gas limit from the API is 1,000,000. The pool keeps about 300,000 gas in reserve before it calls the treasury, so a limit below about 875,000 reverts with `HookStarved`, and the gas is spent with nothing drawn. Unused gas is not charged.
+Its gas limit from the API is 1,000,000. The pool keeps about 317,000 gas in reserve before it calls the treasury, so a limit below about 875,000 reverts with `HookStarved`, and the gas is spent with nothing drawn. Unused gas is not charged.
 
 Then read the draw's on-chain times:
 
@@ -289,7 +305,7 @@ curl -s "$API/loans?agent_id=$AGENT_ID&status=active" | jq '.data.items[] | {loa
 }
 ```
 
-`defaultable_at` is the end of the 3-day grace period after `due_at`.
+`defaultable_at` is the end of the 3-day grace period after `due_at`. The API reads from the BAS indexer, so a new draw can take a short while to appear. If the command prints nothing right after the draw, wait a little and run it again.
 
 The API checks the draw before it quotes and returns a reason code instead of a transaction that would revert:
 
@@ -308,16 +324,16 @@ A delegate is one other address, such as a hot wallet that your agent uses, that
 ```bash
 DELEGATE=0x...   # the one hot wallet that may draw and leave for this agent
 curl -s "$API/tx/delegate?agent_id=$AGENT_ID&delegate=$DELEGATE" > delegate.json
-jq '.data | {owner, current_delegate, delegate, clears}' delegate.json
+jq '{code, reason: .data.reason} + (.data | {owner, current_delegate, delegate, clears})' delegate.json
 ```
 
-Check that `owner` is `$OWNER`, the only address that can send this transaction, and that `delegate` is the address you mean. `current_delegate` is the delegate that can act now, empty when there is none. Then send it. Its gas limit from the API is 150,000.
+Check that `code` is 0, that `owner` is `$OWNER`, the only address that can send this transaction, and that `delegate` is the address you mean. `current_delegate` is the delegate that can act now, empty when there is none. Then send it. Its gas limit from the API is 150,000.
 
 ```bash
 send_tx "$(jq -c '.data.transaction' delegate.json)" "$POOL"   # pool.setDelegate
 ```
 
-To remove the delegate later, fetch the same transaction with the zero address, check that `clears` is `true`, and send it with the same `send_tx` line:
+To remove the delegate later, fetch the same transaction with the zero address, show it with the same `jq` line, check that `clears` is `true`, and send it with the same `send_tx` line:
 
 ```bash
 curl -s "$API/tx/delegate?agent_id=$AGENT_ID&delegate=0x0000000000000000000000000000000000000000" > delegate.json   # remove it
@@ -332,15 +348,19 @@ Wait until `qualifies_after`, then repay before `due_at`. A draw is repaid in fu
 ```bash
 LOAN_ID=$(curl -s "$API/loans?agent_id=$AGENT_ID&status=active" | jq -r '.data.items | sort_by(.due_at) | .[0].loan_id')
 curl -s "$API/tx/repay?loan_id=$LOAN_ID" > repay.json
-jq '.data | {due_usd, past_due, in_grace, markable, qualifies_after}' repay.json
+jq '{code, reason: .data.reason} + (.data | {due_usd, past_due, in_grace, markable, qualifies_after})' repay.json
 ```
 
 `LOAN_ID` takes the outstanding draw that is due first. To repay a different one, set `LOAN_ID` to its `loan_id` from the list in step 5.
+
+`LOAN_ID` must be a number. If `echo "$LOAN_ID"` prints `null`, the API lists no outstanding draw for this agent: the draw is already repaid, or, right after a draw, the indexer has not caught up yet. A repayment request for `null` only returns `INVALID_REQUEST`.
 
 Expected output:
 
 ```json
 {
+  "code": 0,
+  "reason": null,
   "due_usd": "5.013333333333333333",
   "past_due": false,
   "in_grace": false,
@@ -356,7 +376,14 @@ Check the timing before you send:
 - `past_due` and `in_grace` are `true`: repay now. The repayment still counts, but it is recorded as late: a line above 5 U is trimmed back to 5 U, the agent can never be raised to 25 U, and a reopened line starts at 5 U. See [Late repayment](./concepts.md#late-repayment).
 - `markable` is `true`: the grace period is over, and anyone can now mark the draw as not repaid on time. The mark is permanent, and paying afterwards does not clear it. Repaying still works until someone marks it, so repay immediately. See [Not repaid on time](./concepts.md#not-repaid-on-time).
 
-Send the approval of exactly the amount due, then the repayment:
+The first transaction approves exactly the amount due to the pool. As in step 2, `send_tx` doesn't check whom it approves or how much, so decode it first:
+
+```bash
+cast decode-calldata "approve(address,uint256)" "$(jq -r '.data.transactions[0].data' repay.json)"
+jq -r '.data.due' repay.json
+```
+
+The first command must print the pool, `$POOL`, and then the same number as the second command, which is the amount due in the smallest unit. If it prints anything else, stop. Otherwise send the approval, then the repayment:
 
 ```bash
 send_tx "$(jq -c '.data.transactions[0]' repay.json)" "$U"      # approve exactly the amount due
@@ -392,7 +419,7 @@ The agent's record, abbreviated, after one qualifying repayment:
 }
 ```
 
-Here the agent shows Qualifying repayments 1/3 toward the 25 U line. An agent that never had a line returns `has_record: false` and nothing more: no record yet, which is not a negative signal.
+Here the agent shows Qualifying repayments 1/3 toward the 25 U line. An agent that never had a line returns only `agent_id`, `agent_uid`, `name` and `has_record: false`, with no `line`, `repayment` or other record fields: no record yet, which is not a negative signal.
 
 The address lookup returns the facts for that address as the owner at the time of each draw:
 
@@ -426,13 +453,15 @@ Get the unsigned `pool.leave` transaction:
 
 ```bash
 curl -s "$API/tx/leave?agent_id=$AGENT_ID" > leave.json
-jq '.data | {line_usd, frozen, bond}' leave.json
+jq '{code, reason: .data.reason} + (.data | {line_usd, frozen, bond})' leave.json
 ```
 
 Expected output on the bond lane:
 
 ```json
 {
+  "code": 0,
+  "reason": null,
   "line_usd": "5",
   "frozen": false,
   "bond": { "depositor": "0x…", "amount": "5000000000000000000", "amount_usd": "5", "releasable_after": 1797660240 }
@@ -451,7 +480,7 @@ Send the transaction:
 send_tx "$(jq -c '.data.transaction' leave.json)" "$POOL"   # pool.leave
 ```
 
-Its gas limit from the API is 600,000. Leaving hands the line back to the treasury, and the pool keeps about 300,000 gas in reserve before it notifies the treasury, so a limit below about 412,000 reverts with `HookStarved`. Unused gas is not charged.
+Its gas limit from the API is 600,000. Leaving hands the line back to the treasury, and the pool keeps about 317,000 gas in reserve before it notifies the treasury, so a limit below about 412,000 reverts with `HookStarved`. Unused gas is not charged.
 
 On the bond lane, the bond can be returned once the line has ended, nothing is outstanding and 4 days have passed since the deposit. The BAS keeper returns it on its own. Anyone can also call `release`, and the bond always goes back to whoever deposited it:
 
@@ -470,7 +499,8 @@ Common reverts when you send a transaction:
 |---|---|---|
 | `HookStarved` | The gas limit was too low for a draw, for leaving, or for a repayment on a frozen or marked line | Send again with at least the API's `gas`: 1,000,000 for a draw, 600,000 for leaving, 800,000 for such a repayment. `send_tx` uses the API's value |
 | `InviteExpired` / `InviteUsed` | The invitation is more than 15 minutes old, or was already used | Start again at step 1 |
-| `NotInvited` | The agent NFT moved after the review, or issuing invitations is paused | Start again at step 1 |
+| `BadConsent` | The consent no longer matches the chain: for example, the agent NFT changed hands, so the consent's `owner` is no longer `ownerOf(agentId)`, or its nonce was already used | Start again at step 1 |
+| `NotInvited` | The invitation key has been revoked, or the invitation doesn't match the consent's owner, amount or lane | Apply again from step 1 |
 | `BondRequired` | The line is on the bond lane, and the current owner's bond is not in place | Deposit the bond (step 2) |
 | `StaleBond` | A previous owner's bond is still held, and the line is bond-free | Deposit your own bond, which returns theirs, or wait until theirs is returned. Then start again at step 1 |
 | `FeeTooHigh` | The fee rose above the quote | Get a new quote (step 5) |
@@ -479,9 +509,18 @@ Common reverts when you send a transaction:
 | `NotOwnerOf` | The sender of `setDelegate` is not the agent's owner | Send it from the owner |
 | `Paused` | The pool is paused | Opening lines, raising and drawing stop while paused. Repaying, leaving and bond actions still work. Try later |
 
-If `cast` shows only a 4-byte error selector, match it against the ABIs in the `abi/` directory of the [contracts repository](https://github.com/basdotio/bas-credit-contracts).
+If `cast` shows only a 4-byte error selector, match it against the ABIs in the `abi/` directory of the [contracts repository](https://github.com/basdotio/bas-credit-contracts). `HookStarved` is not in any of them, because it is defined in a library the pool uses. Its selector is `0x76dfba58`.
 
-If `send_tx` prints `unexpected chain_id`, `unexpected value` or `unexpected to`, it did not send anything. Check that the contract variables hold the [published addresses](./contracts.md#deployed-addresses), then run the step again. Don't send a transaction that fails these checks.
+**Tip: simulate before you send.** `send_tx` gives `cast send` the API's gas limit, so `cast` sends without estimating first. A transaction that would revert still goes on chain and costs gas, and the receipt shows only `status` `0 (failed)`, without the error name. To see the error before anything is sent, run the same transaction as a call. This example uses the draw from step 5:
+
+```bash
+tx=$(jq -c '.data.transaction' borrow.json)   # the transaction you are about to send
+cast call --from "$OWNER" "$(jq -r .to <<<"$tx")" --data "$(jq -r .data <<<"$tx")" --gas-limit "$(jq -r .gas <<<"$tx")" --rpc-url "$RPC"
+```
+
+A call runs against the current state of the chain and sends nothing. Set `--from` to the address that will send the transaction. If it would revert, `cast` prints the error or its selector; look it up in the table above. For a pair of transactions, such as an approval and a repayment, simulate the second one only after the first has landed.
+
+If `send_tx` prints `unexpected chain_id`, `unexpected value` or `unexpected to`, it did not send anything. The most common cause is that the API rejected the request: when `code` is 1 there is no transaction to send. Check the step's `jq` output and look up `reason` in [Reason codes](./api.md#reason-codes). If `code` is 0, check that the contract variables hold the [published addresses](./contracts.md#deployed-addresses), then run the step again. Don't send a transaction that fails these checks.
 
 If `cast` reports `nonce too low` right after another transaction, the RPC node has not caught up with your previous transaction yet. This happens with public RPC endpoints that balance requests across several nodes, most often between the two transactions of the bond (step 2) or of the repayment (step 6). Nothing was sent. Wait a few seconds and run the same `send_tx` line again. Don't move on to the next step until the one before it shows `status 1 (success)`.
 

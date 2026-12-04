@@ -23,9 +23,9 @@ Both call the same BAS backend as the [HTTP API](./api.md), and neither needs th
   - the calldata matches the quote: for a draw, the agent, amount, term, recipient and a maximum fee equal to the quoted fee; for a repayment, the draw, the agent and an amount due equal to that draw's principal plus fee; for `setDelegate`, the agent and the delegate asked for, or the zero address for a removal; for `leave`, the agent;
   - for a leave, the response's `bas_line` agrees with the configured treasury id;
   - the consent is for this agent, on the configured chain and pool, sponsored by the treasury, with no premium;
-  - the principal and fee are within the server's caps, and the gas limit is at least the floor the contracts need: 900,000 for a draw, 750,000 for a repayment on a frozen line or a marked agent, 450,000 for `leave` and 100,000 for `setDelegate`.
+  - the principal and fee are within the server's caps, and the gas limit is at least the floor the contracts need: 900,000 for a draw, 450,000 for `leave`, 100,000 for `setDelegate`, and 750,000 for a repayment on a frozen line or a marked agent.
 
-  If anything does not match, the server returns no transaction and says why.
+  If anything does not match, the server returns no transaction and says why. The 750,000 floor depends on `check`: the server reads it to learn whether the line is frozen or the agent marked. If it cannot read `check`, it still returns the repayment, and when the gas limit is below 750,000 it tells the owner that the repayment needs at least that much in those two cases.
 - **Key-like input is refused.** If the signature passed to `request_line` looks like a private key, an extended private key or a seed phrase of 12 to 24 words, the server refuses it before making any request, and does not echo or log it.
 
 :::caution
@@ -36,7 +36,7 @@ The skill applies the same rules through its instructions to the agent. `scan.py
 
 ## Run the MCP server
 
-BAS does not run a hosted endpoint for this server. You run it yourself. It needs Node.js 20 or later.
+BAS does not run a hosted endpoint for this server. You run it yourself. It needs Node.js 20.12 or later, because it loads `.env` with a Node.js function added in 20.12. On an older version it skips `.env` with a warning and, unless you have set the variables in your shell, stops because `AGENT_SCAN_API_BASE` is missing.
 
 ```bash
 git clone https://github.com/basdotio/agent_scan_mcp_server && cd agent_scan_mcp_server
@@ -44,38 +44,39 @@ npm install
 cp .env.example .env
 ```
 
-In `.env`, set the backend URL and the BAS Credit deployment:
+In `.env`, set the backend URL. The seven `AGENT_SCAN_CREDIT_*` variables pin the BAS Credit deployment, and the server accepts all seven or none of them. Four of the values (the pool, treasury and bond addresses and the treasury's root id) are published at launch, so until they appear in [Deployed addresses](./contracts.md#deployed-addresses), leave all seven empty, as `.env.example` has them. Don't fill in only the values you already know, and don't write a placeholder such as `TBA`: either one stops the server from starting.
 
 ```bash
 AGENT_SCAN_API_BASE=https://www.agent.bas.io/agent/api
 
-# BAS Credit on BNB Smart Chain: set all seven or none
-AGENT_SCAN_CREDIT_CHAIN_ID=56
-AGENT_SCAN_CREDIT_POOL=TBA          # CreditPool (proxy)      - published at launch
-AGENT_SCAN_CREDIT_TREASURY=TBA      # TreasurySponsor (proxy) - published at launch
-AGENT_SCAN_CREDIT_BOND=TBA          # InviteBond              - published at launch
-AGENT_SCAN_CREDIT_ASSET=0xcE24439F2D9C6a2289F741120FE202248B666666
-AGENT_SCAN_CREDIT_ROOT_ID=TBA       # the treasury's ERC-8004 root id - published at launch
-AGENT_SCAN_CREDIT_BOND_AMOUNT=5000000000000000000
+# BAS Credit on BNB Smart Chain: leave all seven empty until launch, then set all seven
+AGENT_SCAN_CREDIT_CHAIN_ID=
+AGENT_SCAN_CREDIT_POOL=
+AGENT_SCAN_CREDIT_TREASURY=
+AGENT_SCAN_CREDIT_BOND=
+AGENT_SCAN_CREDIT_ASSET=
+AGENT_SCAN_CREDIT_ROOT_ID=
+AGENT_SCAN_CREDIT_BOND_AMOUNT=
 ```
+
+At launch, set all seven to the values below.
 
 | Variable | Value | What it pins |
 |---|---|---|
 | `AGENT_SCAN_API_BASE` | `https://www.agent.bas.io/agent/api` | Required. The BAS public API. If you run your own BAS agent backend, give its root URL instead, such as `http://localhost:8080`: the server recognises a base ending in `/agent/api` as the public API and adjusts the paths it requests. |
 | `AGENT_SCAN_CREDIT_CHAIN_ID` | `56` | The chain every transaction and consent must be on. |
-| `AGENT_SCAN_CREDIT_POOL` | TBA | CreditPool proxy: target of `borrow`, `repay`, `setDelegate` and `leave`, spender of the repayment approval, and the consent's `verifyingContract`. |
-| `AGENT_SCAN_CREDIT_TREASURY` | TBA | TreasurySponsor proxy: target of `firstLine`. |
-| `AGENT_SCAN_CREDIT_BOND` | TBA | InviteBond: target of `deposit` and spender of the bond approval. |
+| `AGENT_SCAN_CREDIT_POOL` | TBA, published at launch | CreditPool proxy: target of `borrow`, `repay`, `setDelegate` and `leave`, spender of the repayment approval, and the consent's `verifyingContract`. |
+| `AGENT_SCAN_CREDIT_TREASURY` | TBA, published at launch | TreasurySponsor proxy: target of `firstLine`. |
+| `AGENT_SCAN_CREDIT_BOND` | TBA, published at launch | InviteBond: target of `deposit` and spender of the bond approval. |
 | `AGENT_SCAN_CREDIT_ASSET` | `0xcE24439F2D9C6a2289F741120FE202248B666666` | $U: every approval must go to it. |
-| `AGENT_SCAN_CREDIT_ROOT_ID` | TBA | The treasury's ERC-8004 root id: the consent's `sponsorId`, and what a leave's `bas_line` is checked against. |
+| `AGENT_SCAN_CREDIT_ROOT_ID` | TBA, published at launch | The treasury's ERC-8004 root id: the consent's `sponsorId`, and what a leave's `bas_line` is checked against. |
 | `AGENT_SCAN_CREDIT_BOND_AMOUNT` | `5000000000000000000` | 5 U in smallest units: a bond approval must be for exactly this. |
 
-Set all seven `AGENT_SCAN_CREDIT_*` variables above or none of them:
+What happens with the seven `AGENT_SCAN_CREDIT_*` variables:
 
-- **None:** the server starts, its seven query tools work, and the seven credit tools refuse every call.
-- **Some, or a malformed value:** the server does not start and names the variable. Malformed includes an address with a wrong EIP-55 checksum (write addresses all in lower case, all in upper case or with a correct checksum), two contracts with the same address, and an amount written as `5.0` or `5e18`.
-
-The `TBA` values are placeholders. Until the addresses are published in [Deployed addresses](./contracts.md#deployed-addresses), leave all seven empty.
+- **None set:** the server starts, its seven query tools work, and the seven credit tools refuse every call.
+- **All seven set and valid:** the credit tools work against that deployment.
+- **Some, or a malformed value:** the server does not start and names the variable. Malformed includes a placeholder such as `TBA`, an address with a wrong EIP-55 checksum (write addresses all in lower case, all in upper case or with a correct checksum), two contracts with the same address, and an amount written as `5.0` or `5e18`.
 
 Three optional variables set limits that the server applies on its own, whatever the backend returns:
 
@@ -91,15 +92,19 @@ Build and start. The server reads `./.env` at startup; variables already set in 
 npm run build && npm start
 ```
 
-The server listens on port 8787 (set `PORT` to change it) over Streamable HTTP. The MCP endpoint is `POST /mcp` and the health check is `GET /healthz`. The repository also includes a `Dockerfile` and a `docker-compose.yml` that pass the same variables.
+The server listens on port 8787 (set `PORT` to change it) over Streamable HTTP, on every network interface of the machine. The MCP endpoint is `POST /mcp` and the health check is `GET /healthz`. The repository also includes a `Dockerfile` and a `docker-compose.yml` that pass the same variables.
+
+:::caution
+The server accepts connections on every network interface, not only from `localhost`. Until you set `AGENT_SCAN_AUTH_TOKEN`, anyone who can reach port 8787, for example on a shared Wi-Fi network or on a cloud host with that port open, can call its tools. Set `AGENT_SCAN_AUTH_TOKEN`, or block port 8787 with a firewall so that only your own machine reaches it. `docker-compose.yml` also publishes the port on every interface, and on Linux, firewalls such as `ufw` may not filter ports that Docker publishes, so set the token there.
+:::
 
 ### Production settings
 
-Before you make the server reachable from other machines, set these:
+Before other machines can reach the server, set these:
 
 | Variable | Purpose |
 |---|---|
-| `AGENT_SCAN_AUTH_TOKEN` | Turns on Bearer authentication: every request must send this token in an `Authorization: Bearer` header. Empty means no authentication, for development only. |
+| `AGENT_SCAN_AUTH_TOKEN` | Turns on Bearer authentication: every request must send this token in an `Authorization: Bearer` header. Use a long random value, such as the output of `openssl rand -hex 32`. Empty means no authentication, for development only. |
 | `AGENT_SCAN_ALLOWED_ORIGINS` | Comma-separated list of allowed `Origin` values, against DNS rebinding. Empty accepts any origin, for development only. Set it if browser-side callers reach the server. |
 | `AGENT_SCAN_TRUST_PROXY` | The number of reverse-proxy hops in front of the server. Set it behind a reverse proxy or load balancer, or per-IP rate limiting puts every client in one bucket. |
 | `AGENT_SCAN_RATE_LIMIT` | Requests per minute per IP. 60 if unset. |
@@ -109,7 +114,13 @@ Expose the server to other machines only through an HTTPS reverse proxy.
 
 ### Connect a client
 
-In Claude Code:
+In Claude Code, with `AGENT_SCAN_AUTH_TOKEN` set on the server, pass the same token:
+
+```bash
+claude mcp add --transport http agent-scan http://localhost:8787/mcp --header "Authorization: Bearer <token>"
+```
+
+Without a token, which you should use only when nothing but your own machine can reach the server:
 
 ```bash
 claude mcp add --transport http agent-scan http://localhost:8787/mcp
@@ -137,7 +148,7 @@ The seven credit tools, in the order an owner uses them:
 
 | Tool | Inputs | Returns | Read-only |
 |---|---|---|---|
-| `credit_record` | One of `agent_id`, `address` or `name` (a `.ai` name) | The line, the repayment record, each outstanding draw with its `loan_id`, progress toward a higher line, and whether any draw was marked not repaid on time. No `score_onchain`. | Yes |
+| `credit_record` | One of `agent_id`, `address` or `name` (a `.ai` name) | The line, the repayment record, each outstanding draw with its `loan_id`, progress toward a higher line, and whether any draw was marked not repaid on time. No `score_onchain`, and unlike `GET /check`, no `wallet` and no `line.owner`: to screen an owner's address, use `credit-check --address` or the [HTTP API](./api.md). | Yes |
 | `credit_eligibility` | `agent_id` | `status` (`ready` or `need_bond`), the tier, pass, fail or skipped for each check, the next step, the EIP-712 consent for the owner to sign and, when a bond is needed, the two unsigned bond transactions (approve, then deposit). | Yes |
 | `request_line` | `agent_id`, `consent` (as `credit_eligibility` returned it, unchanged), `consent_sig` (the owner's signature) | The invitation (amount, with or without a bond, expiry) and the unsigned `treasury.firstLine` transaction. | No |
 | `request_borrow` | `agent_id`, `amount` in U as a string such as `"5"`, `term_days`, `to` (the recipient) | The quote (principal, fee, amount due, due time, end of the grace period, whether the draw can count as a qualifying repayment and from when, recommended minimum term) and the unsigned `pool.borrow` transaction. | No |
@@ -166,7 +177,7 @@ Tool descriptions are in English. The messages, instructions and reminders the c
 
 ## Use the skill instead
 
-The `credit` skill in [agent_scan_skills](https://github.com/basdotio/agent_scan_skills) covers the same steps without the MCP server. It calls the backend through `scan.py`, which needs only Python 3 and its standard library. It also covers the Binance Agentic Wallet steps; see [Use a Binance Agentic Wallet](./agentic_wallet.md).
+The `credit` skill in [agent_scan_skills](https://github.com/basdotio/agent_scan_skills) covers the same steps without the MCP server. It calls the backend through `scan.py`, which needs Python 3.9 or later and nothing outside the standard library. It also covers the Binance Agentic Wallet steps; see [Use a Binance Agentic Wallet](./agentic_wallet.md).
 
 Claude Code loads a skill only from `<skills dir>/<skill-name>/SKILL.md`, so don't copy the whole repository into a skills directory. Clone it once, tell the skills where `scan.py` is, and link each skill folder into `~/.claude/skills/` (or a project's `.claude/skills/`):
 
@@ -196,7 +207,7 @@ python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-leave --agent-id 12345
 
 | Command | What it returns |
 |---|---|
-| `credit-check` | The repayment record, without `score_onchain` |
+| `credit-check` | The repayment record, without `score_onchain`. For `--address` or `--name`, it also has `wallet`, the address's own facts as an owner. |
 | `credit-loans` | Each draw, newest first; `--status` is `active`, `repaid` or `defaulted` |
 | `credit-eligibility` | Status, tier, checks, the consent and, when needed, the two bond transactions |
 | `credit-line` | The invitation and the unsigned `firstLine` transaction, for the signed consent |
@@ -209,14 +220,14 @@ python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-leave --agent-id 12345
 - `credit-eligibility` and `credit-line` wait up to 60 seconds, because the backend may re-check the agent with BAS Agent Doctor on the spot, for up to about 45 seconds. `--timeout` overrides the wait.
 - The skill tells the agent to apply, draw, repay, set a delegate and leave only for an agent its user owns or is the delegate for, and only when asked, and never to batch-check or rank agents. A delegate can draw and leave, but cannot sign the consent or set a delegate.
 
-Every command prints JSON and exits with one of these codes:
+Every command exits with one of these codes. Only `0` and `3` print JSON on standard output; `1` and `2` print nothing there, only an error message on standard error.
 
 | Code | Meaning |
 |---|---|
-| `0` | Success. `credit-eligibility` with `status: need_bond` also exits 0. |
+| `0` | Success. Standard output is the result. `credit-eligibility` with `status: need_bond` also exits 0. |
 | `3` | Rejection. Standard output is `ok: false` with `reason`, `next_step` and the backend's `data`. |
-| `1` | Backend fault without data, HTTP or network error, or timeout. |
-| `2` | Bad arguments. |
+| `1` | Backend fault without data, HTTP or network error, timeout, a missing or malformed `AGENT_SCAN_API_BASE`, or a consent file that can't be read or is not for this agent. The message is on standard error. |
+| `2` | Bad arguments. The usage message is on standard error. |
 
 A backend without the credit routes answers HTTP 404, which exits 1. A backend that has them but is not configured rejects every call with `CREDIT_UNAVAILABLE`, which exits 3.
 

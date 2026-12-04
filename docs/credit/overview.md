@@ -22,16 +22,16 @@ ERC-8004 gives an agent its identity. BAS Credit adds a repayment record to that
 
 ## Four ways to get a line
 
-The backend checks which ways are open to your agent and picks the one with the highest line. Every way also has to pass the common checks.
+The backend does not simply pick the highest line. It tries the ways in a fixed order: for an owner reopening the agent's last line it tries `returning` first, even when `agent_id_work` would otherwise be open; on a first application it tries `agent_id_work`, then `agent_id`; and `bond` is the fallback. Every way also has to pass the common checks.
 
 | `basis` | Line | Bond | What you need |
 |---|---|---|---|
 | `bond` | 5 U | 5 U, refundable | Nothing more: the fallback for any agent that passes the common checks. |
-| `agent_id` | 5 U | None | A Binance Agent ID held for 7 days, an agent registered for 7 days with an endpoint that responds, and no negative signals. |
-| `agent_id_work` | 25 U | None | Everything for `agent_id`, plus at least 3 paid ERC-8183 jobs on BSC from at least 2 unrelated payers. |
+| `agent_id` | 5 U | None | A Binance Agent ID held for 7 days and not yet used for a first line without a bond (each Agent ID gets one), an agent registered for 7 days whose latest BAS Agent Doctor report from the last 14 days, or an on-the-spot check, shows that a declared endpoint responds, and no negative signals. |
+| `agent_id_work` | 25 U | None | Everything for `agent_id`, plus at least 3 completed ERC-8183 jobs on BSC with the owner or the agent wallet as provider, paid by at least 2 different addresses and at least 1 US dollar in total. If any of those jobs was paid by the owner, the agent wallet, another agent of the same owner or an agent BAS links to the same operator, this way is closed. |
 | `returning` | 5 U, or 25 U if the last line reached 25 U and the record is clean | None | You reopen as the owner of the agent's last line, the agent was never frozen, and it still passes the `agent_id` checks except the one-time Agent ID use. |
 
-The exact conditions are in [Eligibility rules](./concepts.md#eligibility-rules). A 5 U line is raised to 25 U automatically after 3 qualifying repayments; see [Qualifying repayments and raises](./concepts.md#qualifying-repayments-and-raises).
+The exact conditions and the full order are in [Eligibility rules](./concepts.md#eligibility-rules) and [How the tier is chosen](./concepts.md#how-the-tier-is-chosen). The BAS keeper raises a 5 U line to 25 U automatically once the agent has 3 qualifying repayments, at least 14 days have passed since its first line, it has never repaid late, the owner who opened the line still holds the agent, and the week's raise budget has room; see [Qualifying repayments and raises](./concepts.md#qualifying-repayments-and-raises).
 
 ## From eligibility to a repayment record
 
@@ -44,7 +44,7 @@ The exact conditions are in [Eligibility rules](./concepts.md#eligibility-rules)
 7. [Read the record](./quick_start.md#7-check-the-record). Each repayment adds to the agent's public record.
 
 :::caution
-BAS Credit runs on BNB Smart Chain mainnet with real funds: lines, draws, fees and bonds are in $U, and gas is paid in BNB. The contracts have not been audited. The pool and treasury contracts are upgradeable through a 48-hour timelock, so their rules can change once a change has been queued on-chain for 48 hours. The BAS Credit contract addresses are published at launch in [Deployed addresses](./contracts.md#deployed-addresses). Check the `to` address of every transaction against that list before you send it.
+BAS Credit runs on BNB Smart Chain mainnet with real funds: lines, draws, fees and bonds are in $U, and gas is paid in BNB. The contracts have not been audited. The BAS 2-of-3 multisig can pause the pool, freeze a line or lower the weekly budgets at once. Every parameter change, whether it tightens or loosens, and every upgrade of the pool and treasury contracts waits in a 48-hour timelock, where it is visible on-chain before it takes effect. See [Pause and governance](./concepts.md#pause-and-governance). The BAS Credit contract addresses are published at launch in [Deployed addresses](./contracts.md#deployed-addresses). Check the `to` address of every transaction against that list before you send it.
 :::
 
 ## What's in this section

@@ -6,7 +6,7 @@ sidebar_label: Agentic Wallet
 
 This page runs the [quick start](./quick_start.md) flow when the agent's owner is a Binance Agentic Wallet. The API calls are the same. What changes is signing and sending: the wallet signs the consent with `baw sign-message` and sends each unsigned transaction with `baw contract-call`, and the owner approves every action.
 
-An Agentic Wallet is the natural owner for the bond-free Agent ID lanes, because the same wallet can hold the Binance Agent ID those lanes ask for. The lanes check the Agent ID of the address that owns the agent, so the Agentic Wallet itself must own the agent NFT. Some wallet behavior is not yet confirmed with Binance; see the note at the end of this page.
+An Agentic Wallet is the natural owner for the bond-free Agent ID lanes, because the same wallet can hold the Binance Agent ID those lanes ask for. The lanes check the Agent ID of the address that owns the agent, so for them the Agentic Wallet itself must own the agent NFT. Whether an Agentic Wallet can hold ERC-8004 identity NFTs is not yet confirmed with Binance, so check who owns the agent before you start. If the NFT stays in another wallet, that wallet opens the line and the Agentic Wallet can draw as its delegate; see [If the agent NFT stays in another wallet](#if-the-agent-nft-stays-in-another-wallet). Other wallet behavior that is not yet confirmed is listed in the note at the end of this page.
 
 Every action follows the same pattern: run `preview`, read what it shows, and run `execute` only after the owner says yes. This applies when an agent drives `baw` for you too: it shows you each preview and waits for your yes before it runs `execute`.
 
@@ -47,7 +47,7 @@ Check these in order, and stop at the first one that fails.
    baw wallet address --json
    ```
 
-   This address is the owner. It is the `--from` of every contract call and the signer of the consent, so it must equal the consent's `owner` and must own the agent (`ownerOf(agentId)`).
+   This address sends every transaction on this page: it is the `--from` of every contract call. You set it as `WALLET` in [Set up your environment](#set-up-your-environment). When the wallet owns the agent, it is also the owner and signs the consent, so it must equal the consent's `owner` and must be `ownerOf(agentId)`. [Check that the wallet owns the agent](#check-that-the-wallet-owns-the-agent) shows how to confirm this.
 
 5. **Check the Agent ID.**
 
@@ -63,9 +63,42 @@ You also need `curl` and `jq`.
 
 ## Set up your environment
 
-Use the environment block from [Set up your environment](./quick_start.md#set-up-your-environment), with `OWNER` set to the Agentic Wallet address and `AGENT_ID` set to the agent it owns. `ACCOUNT`, the keystore import and `send_tx` are not used on this page: the wallet holds the key and sends the transactions.
+Use the environment block from [Set up your environment](./quick_start.md#set-up-your-environment), with `OWNER` set to the address that owns the agent and `AGENT_ID` set to the agent. On the main path of this page, the owner is the Agentic Wallet itself. Then add the Agentic Wallet's address, which sends every transaction on this page:
 
-In place of `send_tx`, define `baw_preview`. It makes the same three checks on an unsigned transaction from the API (`chain_id` is 56, `value` is 0, `to` is the contract the step names), then previews it with the transaction's own `to`, `data` and `gas`:
+```bash
+export WALLET=0x...   # the Agentic Wallet address from baw wallet address
+```
+
+`ACCOUNT`, the keystore import and `send_tx` are not needed for anything the Agentic Wallet sends: the wallet holds its key and sends its own transactions. You need them only when another address of yours sends a transaction with Foundry, as on the quick start page: the owner's steps when the agent NFT stays in another wallet, or a repayment from another address.
+
+### Check that the wallet owns the agent
+
+`baw` has no read-only call, so ask a BNB Smart Chain node directly. This reads `ownerOf(agentId)` from the registry and prints the owner:
+
+```bash
+curl -s "$RPC" -H 'Content-Type: application/json' \
+  -d "$(jq -nc --arg to "$REGISTRY" --arg data "0x6352211e$(printf '%064x' "$AGENT_ID")" \
+        '{jsonrpc: "2.0", id: 1, method: "eth_call", params: [{to: $to, data: $data}, "latest"]}')" \
+  | jq -r 'if .result then "0x" + .result[26:] else .error.message end'   # ownerOf(agentId)
+```
+
+It prints the owner in lower case. Compare it with `WALLET`, ignoring case: they must be the same address. An `execution reverted` error means there is no such `agentId` in the registry: check `AGENT_ID`. With Foundry installed, `cast call "$REGISTRY" "ownerOf(uint256)(address)" "$AGENT_ID" --rpc-url "$RPC"` reads the same value.
+
+If the owner is `WALLET`, continue with [Preview, execute and confirm](#preview-execute-and-confirm). If it is another address, follow the next section.
+
+### If the agent NFT stays in another wallet
+
+This page doesn't cover moving an agent NFT into an Agentic Wallet, because it is not yet confirmed that the wallet can hold and transfer ERC-8004 identity NFTs. Keep the NFT in the wallet that holds it now, and make the Agentic Wallet the agent's delegate:
+
+1. With `OWNER` set to the wallet that holds the NFT, follow [steps 1 to 4 of the quick start](./quick_start.md#1-check-eligibility) from that wallet. It is the owner: it signs the consent and opens the line. The bond-free lanes check its Agent ID, not the Agentic Wallet's.
+2. From the same wallet, set the Agentic Wallet as the delegate, as in [Set a delegate](./quick_start.md#set-a-delegate-optional), with `DELEGATE` set to the Agentic Wallet's address.
+3. From the Agentic Wallet, with the helpers from [Preview, execute and confirm](#preview-execute-and-confirm), draw as in [step 5](#5-draw-on-the-line) and, when you are done, leave as in [Leave](#leave-optional). Keep `OWNER` set to the NFT's wallet and `WALLET` to the Agentic Wallet. In step 5, replace `to=$OWNER` with `to=$WALLET` if the draw should be paid to the Agentic Wallet. The Agentic Wallet can also repay, as in [step 6](#6-repay-the-draw), because anyone can repay.
+
+Skip steps 1 to 4 and [Set a delegate](#set-a-delegate-optional) on this page: they are for an Agentic Wallet that owns the agent. A delegate cannot sign the consent or set a delegate, and it lapses when the agent NFT changes hands.
+
+### Preview, execute and confirm
+
+In place of `send_tx`, define `baw_preview`. It makes the same three checks on an unsigned transaction from the API (`chain_id` is 56, `value` is 0, `to` is the contract the step names), then previews it from `WALLET` with the transaction's own `to`, `data` and `gas`:
 
 ```bash
 # usage: baw_preview '<transaction json>' <expected to-address>
@@ -74,15 +107,42 @@ baw_preview() {
   [ "$(jq -r .chain_id <<<"$tx")" = "$CHAIN_ID" ] || { echo "unexpected chain_id" >&2; return 1; }
   [ "$(jq -r .value <<<"$tx")" = "0" ] || { echo "unexpected value" >&2; return 1; }
   [ "$(jq -r .to <<<"$tx" | tr 'A-F' 'a-f')" = "$(tr 'A-F' 'a-f' <<<"$want")" ] || { echo "unexpected to" >&2; return 1; }
-  baw contract-call preview --binanceChainId 56 --from "$OWNER" \
+  baw contract-call preview --binanceChainId "$CHAIN_ID" --from "$WALLET" \
     --to "$(jq -r .to <<<"$tx")" --value 0 \
-    --inputData "$(jq -r .data <<<"$tx")" --gasLimit "$(jq -r .gas <<<"$tx")"
+    --inputData "$(jq -r .data <<<"$tx")" --gasLimit "$(jq -r .gas <<<"$tx")" --json
 }
 ```
 
-Each call expands to `baw contract-call preview --binanceChainId 56 --from "$OWNER" --to <to> --value 0 --inputData <data> --gasLimit <gas>`, with the values copied from the API's transaction. Always pass `--gasLimit` with the transaction's `gas`. It is a cap, not extra spend: the preview simulates the call with that limit, and the same value goes on chain. It goes on `preview` only, and `execute` reuses it.
+Each call expands to `baw contract-call preview --binanceChainId "$CHAIN_ID" --from "$WALLET" --to <to> --value 0 --inputData <data> --gasLimit <gas> --json`, with the values copied from the API's transaction. Always pass `--gasLimit` with the transaction's `gas`. It is a cap, not extra spend: the preview simulates the call with that limit, and the same value goes on chain. It goes on `preview` only, and `execute` reuses it.
 
-After each preview, read the parsed operation and its risks. If they match the step, run `baw contract-call execute` with the `requestId` the preview returned. Wait for one transaction to land before you preview the next, because each preview simulates against the current state of the chain.
+When the API rejects a request, `code` is 1 and there is no transaction, so `baw_preview` stops with `unexpected chain_id`. Each step's `jq` line prints `code` and `reason`: read them first, and look the reason up in [Reason codes](./api.md#reason-codes).
+
+After each preview, read the parsed operation and its risks. If they match the step and the owner says yes, execute it with the `requestId` the preview returned:
+
+```bash
+REQUEST_ID=...   # data.requestId from the preview
+baw contract-call execute --requestId "$REQUEST_ID" --json
+```
+
+`execute` returns a `status`:
+
+- `BROADCASTED`: the wallet signed and sent the transaction. `txHash` is its hash.
+- `PENDING_CONFIRMATION`: the owner must approve it in the Binance App first. Once it is approved, find its `txHash` with `baw wallet tx-history --binanceChainId "$CHAIN_ID" --json`.
+
+If `execute` reports that the preview has expired, run the preview again.
+
+A sent transaction can still revert. Define `tx_status`, which reads the transaction's receipt from the node:
+
+```bash
+# usage: tx_status <txHash>   prints 0x1 (succeeded), 0x0 (reverted) or null (not in a block yet)
+tx_status() {
+  curl -s "$RPC" -H 'Content-Type: application/json' \
+    -d "$(jq -nc --arg h "$1" '{jsonrpc: "2.0", id: 1, method: "eth_getTransactionReceipt", params: [$h]}')" \
+    | jq -r '.result.status'
+}
+```
+
+Preview the next transaction only after `tx_status` prints `0x1`, because each preview simulates against the current state of the chain. `null` means the transaction is not in a block yet, or the node has not caught up: wait a few seconds and run it again. `0x0` means it reverted; see [Troubleshooting](./quick_start.md#troubleshooting). You can also look up the `txHash` on [BscScan](https://bscscan.com).
 
 ## 1. Check eligibility
 
@@ -97,13 +157,15 @@ When the wallet has held its Agent ID for 7 days and the agent passes the other 
 
 ## 2. Deposit the bond (bond lane only)
 
-Skip this step if `status` is `ready`. Otherwise preview the approval of exactly 5 U to the bond contract, and execute it once the owner agrees:
+Do this step only when `status` is `need_bond`. Preview the approval of exactly 5 U to the bond contract:
 
 ```bash
 baw_preview "$(jq -c '.data.bond_transactions[0]' eligibility.json)" "$U"      # approve 5 U to the bond contract
 ```
 
-When the approval has landed, preview and execute the deposit, then fetch the eligibility again:
+`baw_preview` checks that the approval goes to the $U contract, but not whom it approves or how much. Check in the preview that it approves 5 U (`5000000000000000000` in the smallest unit), with the bond contract as the spender. If the preview doesn't show both, decode the call data as in [step 2 of the quick start](./quick_start.md#2-deposit-the-bond-bond-lane-only) before you go on. Then execute it with the owner's yes.
+
+When `tx_status` shows that the approval has landed, preview and execute the deposit, then fetch the eligibility again:
 
 ```bash
 baw_preview "$(jq -c '.data.bond_transactions[1]' eligibility.json)" "$BOND"   # bond.deposit(agentId)
@@ -118,15 +180,24 @@ The bond returns to the wallet that deposited it once the line has ended, nothin
 
 ```bash
 jq '.data.consent' eligibility.json > consent.json
-MSG=$(jq -c --arg w "$OWNER" '{method: "eth_signTypedData_v4", params: [$w, .]}' consent.json)
-baw sign-message preview --binanceChainId 56 --signType EIP712 --message "$MSG"
+MSG=$(jq -c --arg w "$WALLET" '{method: "eth_signTypedData_v4", params: [$w, .]}' consent.json)
+baw sign-message preview --binanceChainId "$CHAIN_ID" --signType EIP712 --message "$MSG" --json
 ```
 
-Check the preview as in [step 3 of the quick start](./quick_start.md#3-sign-the-consent): domain `BAS Credit`, chain 56, the pool as the verifying contract, your `agentId`, the wallet address as `owner`, `maxPremiumBps` `"0"`, and a deadline about 1 hour after step 1. Signing moves no funds, but it authorizes the line. With the owner's yes, run `baw sign-message execute` with the preview's `requestId`, and keep the signature it returns:
+Check the preview as in [step 3 of the quick start](./quick_start.md#3-sign-the-consent): domain `BAS Credit`, chain 56, the pool as the verifying contract, your `agentId`, the wallet address as `owner`, `maxPremiumBps` `"0"`, and a deadline about 1 hour after step 1. Signing moves no funds, but it authorizes the line. With the owner's yes, execute it with the preview's `requestId`:
 
 ```bash
-SIG=0x...   # the signature returned by execute
+REQUEST_ID=...   # data.requestId from the sign-message preview
+baw sign-message execute --requestId "$REQUEST_ID" --json
 ```
+
+A `status` of `COMPLETED` comes with the signature in `signature`. `PENDING_CONFIRMATION` means the owner must approve the request in the Binance App first; then fetch the signature with `baw sign-message result --order-id <orderId> --json`, using the `orderId` that `execute` returned. Keep the signature:
+
+```bash
+SIG=0x...   # the signature returned by execute or result
+```
+
+`SIG` must start with `0x`. The API answers `INVALID_REQUEST` to a signature without it.
 
 ## 4. Request the line and open it
 
@@ -145,7 +216,7 @@ Then preview `treasury.firstLine` and execute it before `invite.expiry`:
 baw_preview "$(jq -c '.data.transaction' line.json)" "$TREASURY"
 ```
 
-The invitation lasts 15 minutes, and that time includes the owner's review. If it expires, the transaction reverts with `InviteExpired` and you start again at step 1. Rejections such as `INVITE_PENDING`, `BAD_CONSENT` and `RATE_LIMITED` are handled as in the quick start; see also [Reason codes](./api.md#reason-codes).
+The invitation lasts 15 minutes, and that time includes the owner's review. Once it has expired, the preview fails with `351805`, because the simulation reverts with `InviteExpired`, and nothing goes on chain. A transaction that lands after `invite.expiry` reverts on chain with `InviteExpired`. Either way, start again at step 1. Rejections such as `NEED_BOND`, `INVITE_PENDING`, `BAD_CONSENT` and `RATE_LIMITED` are handled as in the quick start; see also [Reason codes](./api.md#reason-codes).
 
 ## 5. Draw on the line
 
@@ -153,43 +224,51 @@ Get the quote, read it as in [step 5 of the quick start](./quick_start.md#5-draw
 
 ```bash
 curl -s "$API/tx/borrow?agent_id=$AGENT_ID&amount=5000000000000000000&term_days=8&to=$OWNER" > borrow.json
-jq '.data | {principal_usd, fee_usd, due_usd, due_at, qualifies_after, counts_toward_qualified}' borrow.json
+jq '{code, reason: .data.reason} + (.data | {principal_usd, fee_usd, due_usd, due_at, qualifies_after, counts_toward_qualified})' borrow.json
 baw_preview "$(jq -c '.data.transaction' borrow.json)" "$POOL"
 ```
 
-The draw's `gas` is 1,000,000, so the preview runs with `--gasLimit 1000000`. The pool keeps about 300,000 gas in reserve before it asks the treasury about the draw and again before it notifies it, so the draw needs a limit of at least about 875,000. A wallet's own estimate, based on the gas actually used plus a margin, falls short, and the draw reverts with `HookStarved`. If the limit is too low, the preview fails with `351805` and nothing goes on chain.
+The draw's `gas` is 1,000,000, so the preview runs with `--gasLimit 1000000`. The pool keeps about 317,000 gas in reserve before it asks the treasury about the draw and again before it notifies it, so the draw needs a limit of at least about 875,000. A wallet's own estimate, based on the gas actually used plus a margin, falls short, and the draw reverts with `HookStarved`. If the limit is too low, the preview fails with `351805` and nothing goes on chain.
 
 ## 6. Repay the draw
 
-Wait until `qualifies_after`, then repay before `due_at`, as in [step 6 of the quick start](./quick_start.md#6-repay-the-draw). Preview and execute the approval of exactly the amount due, and when it has landed, the repayment:
+Wait until `qualifies_after`, then repay before `due_at`, as in [step 6 of the quick start](./quick_start.md#6-repay-the-draw). Get the repayment and preview the approval of exactly the amount due:
 
 ```bash
 LOAN_ID=$(curl -s "$API/loans?agent_id=$AGENT_ID&status=active" | jq -r '.data.items | sort_by(.due_at) | .[0].loan_id')
 curl -s "$API/tx/repay?loan_id=$LOAN_ID" > repay.json
-jq '.data | {due_usd, past_due, in_grace, markable, qualifies_after}' repay.json
+jq '{code, reason: .data.reason} + (.data | {due_usd, past_due, in_grace, markable, qualifies_after})' repay.json
 baw_preview "$(jq -c '.data.transactions[0]' repay.json)" "$U"      # approve exactly the amount due
+```
+
+`LOAN_ID` must be a number. If `echo "$LOAN_ID"` prints `null`, the API lists no outstanding draw for this agent: the draw is already repaid, or, right after a draw, the indexer has not caught up yet. A repayment request for `null` only returns `INVALID_REQUEST`.
+
+Check in the preview that it approves the amount due, which `jq -r '.data.due' repay.json` prints in the smallest unit, with the pool as the spender. If the preview doesn't show both, decode the call data as in [step 6 of the quick start](./quick_start.md#6-repay-the-draw) before you go on. Then execute it with the owner's yes. When `tx_status` shows that the approval has landed, preview and execute the repayment:
+
+```bash
 baw_preview "$(jq -c '.data.transactions[1]' repay.json)" "$POOL"   # pool.repay
 ```
 
-The repayment's `gas` is 450,000. When the line is frozen or the agent has been marked as not repaid on time, the API returns 800,000 instead: that repayment also notifies the treasury and needs the same kind of reserve as a draw. `baw_preview` passes whichever value the API returns. Anyone can repay, so the repayment can also come from another address with the quick start's `send_tx`.
+The repayment's `gas` is 450,000. When the line is frozen or the agent has been marked as not repaid on time, the API returns 800,000 instead: that repayment also notifies the treasury and needs the same kind of reserve as a draw. `baw_preview` passes whichever value the API returns. Anyone can repay, so the repayment can also come from another address you control, for example with the quick start's `send_tx` and a Foundry keystore.
 
 ## Set a delegate (optional)
 
-A delegate is one other address the owner allows to draw and to leave for this agent. It cannot sign the consent or set a delegate, and it lapses when the agent NFT changes hands. Only the owner can set it, so this transaction comes from the Agentic Wallet. Get the unsigned `pool.setDelegate` transaction from the API and preview it:
+A delegate is one other address the owner allows to draw and to leave for this agent. It cannot sign the consent or set a delegate, and it lapses when the agent NFT changes hands. Only the owner can set it, so this section applies when the Agentic Wallet owns the agent, and the transaction comes from the Agentic Wallet. Get the unsigned `pool.setDelegate` transaction from the API and preview it:
 
 ```bash
 DELEGATE=0x...   # the one hot wallet that may draw and leave for this agent
 curl -s "$API/tx/delegate?agent_id=$AGENT_ID&delegate=$DELEGATE" > delegate.json
-jq '.data | {owner, current_delegate, delegate, clears}' delegate.json
+jq '{code, reason: .data.reason} + (.data | {owner, current_delegate, delegate, clears})' delegate.json
 baw_preview "$(jq -c '.data.transaction' delegate.json)" "$POOL"   # pool.setDelegate
 ```
 
-Check that `owner` is the wallet address and `delegate` is the address you mean, then execute with the owner's yes. `current_delegate` is the delegate that can act now, empty when there is none; a new delegate replaces it. The transaction's `gas` is 150,000, so the preview runs with `--gasLimit 150000`. `setDelegate` does not call the treasury, so it needs no gas reserve. `DELEGATE_IS_OWNER` means you gave the wallet's own address, which can act anyway. `DELEGATE_UNCHANGED` means that address is already the delegate, or there is no delegate to remove.
+Check that `code` is 0, that `owner` is the wallet address and that `delegate` is the address you mean, then execute with the owner's yes. `current_delegate` is the delegate that can act now, empty when there is none; a new delegate replaces it. The transaction's `gas` is 150,000, so the preview runs with `--gasLimit 150000`. `setDelegate` does not call the treasury, so it needs no gas reserve. `DELEGATE_IS_OWNER` means you gave the wallet's own address, which can act anyway. `DELEGATE_UNCHANGED` means that address is already the delegate, or there is no delegate to remove.
 
 To remove the delegate, fetch the transaction with the zero address, check that `clears` is `true`, and preview it the same way:
 
 ```bash
 curl -s "$API/tx/delegate?agent_id=$AGENT_ID&delegate=0x0000000000000000000000000000000000000000" > delegate.json   # remove it
+jq '{code, reason: .data.reason} + (.data | {owner, current_delegate, delegate, clears})' delegate.json
 baw_preview "$(jq -c '.data.transaction' delegate.json)" "$POOL"   # pool.setDelegate
 ```
 
@@ -199,15 +278,22 @@ Leaving ends the line and hands it back whole to the treasury. It needs no outst
 
 ```bash
 curl -s "$API/tx/leave?agent_id=$AGENT_ID" > leave.json
-jq '.data | {line_usd, frozen, bond}' leave.json
+jq '{code, reason: .data.reason} + (.data | {line_usd, frozen, bond})' leave.json
 baw_preview "$(jq -c '.data.transaction' leave.json)" "$POOL"   # pool.leave
 ```
 
 The fields are explained in [step 8 of the quick start](./quick_start.md#8-leave-and-get-your-bond-back-optional). `LOAN_OPEN` means a draw is still outstanding: repay it first. The owner or the delegate can send a leave; with `baw_preview` it comes from the Agentic Wallet.
 
-The leave's `gas` is 600,000, so the preview runs with `--gasLimit 600000`. Leaving notifies the treasury, and the pool keeps about 300,000 gas in reserve before it does, so the leave needs a limit of at least about 412,000. A wallet's own estimate may fall short, and then the leave reverts with `HookStarved`. If the limit is too low, the preview fails with `351805` and nothing goes on chain.
+The leave's `gas` is 600,000, so the preview runs with `--gasLimit 600000`. Leaving notifies the treasury, and the pool keeps about 317,000 gas in reserve before it does, so the leave needs a limit of at least about 412,000. A wallet's own estimate may fall short, and then the leave reverts with `HookStarved`. If the limit is too low, the preview fails with `351805` and nothing goes on chain.
 
-If the line had a bond, the BAS keeper returns it to `bond.depositor`, the address that deposited it, once the line has ended, nothing is outstanding and `releasable_after` has passed, 4 days after the deposit. Anyone can also call `release` from any address; see [step 8 of the quick start](./quick_start.md#8-leave-and-get-your-bond-back-optional).
+If the line had a bond, the BAS keeper returns it to `bond.depositor`, the address that deposited it, once the line has ended, nothing is outstanding and `releasable_after` has passed, 4 days after the deposit. Anyone can also call `release`, and the bond still goes to `bond.depositor`. To call it from the Agentic Wallet, preview it with `baw`. The API returns no transaction for it, so the command builds the call data for `release(agentId)` itself and leaves out `--gasLimit`: `release` does not call the treasury, so the wallet's own estimate is enough.
+
+```bash
+baw contract-call preview --binanceChainId "$CHAIN_ID" --from "$WALLET" \
+  --to "$BOND" --value 0 --inputData "0x37bdc99b$(printf '%064x' "$AGENT_ID")" --json   # bond.release(agentId)
+```
+
+Check that the preview calls the bond contract, then execute it with the owner's yes. Until the bond can be released, the preview fails with `351805` and nothing goes on chain.
 
 ## Error codes
 
@@ -216,14 +302,15 @@ If the line had a bond, the BAS keeper returns it to `bond.depositor`, the addre
 | `351802` | Developer mode has expired | Turn it on again in the Binance App |
 | `351803` | Binance's risk control blocked the contract call | Stop. Do not try to work around it |
 | `351804` | The wallet's balance is above the developer-mode cap | Lower the balance below the cap, then preview again |
-| `351805` | The preview's simulation failed | Read the message. If it ran out of gas, `--gasLimit` was below the transaction's `gas`. Otherwise the call would revert on chain; see [Troubleshooting](./quick_start.md#troubleshooting) |
+| `351805` | The preview's simulation failed | Read the message. If it ran out of gas, `--gasLimit` was below the transaction's `gas`. Otherwise the call would revert on chain, for example because the invitation has expired or the bond can't be released yet; see [Troubleshooting](./quick_start.md#troubleshooting) |
 
 :::note
 Not yet confirmed with Binance:
 
 - whether an Agentic Wallet can hold and transfer ERC-8004 identity NFTs;
 - whether contract calls have a daily limit;
-- whether auto-sign covers contract calls.
+- whether auto-sign covers contract calls;
+- the exact format of the signature that `baw sign-message execute` returns. If the line request in step 4 answers `INVALID_REQUEST` or `BAD_SIGNATURE`, check `SIG` before you sign again.
 
 Do not rely on auto-sign. Preview every credit action, confirm it, then execute it.
 :::
