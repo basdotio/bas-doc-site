@@ -63,7 +63,7 @@ When an object does not apply, its key is absent, not `null`:
 
 - A rejection from `GET /eligibility` carries no `tier`, `consent` or `bond_transactions`.
 - A rejection from `POST /line` carries no `tier`, but it can carry what the next step needs: `bond_transactions` with `NEED_BOND`, and `invite` and `transaction` with `INVITE_PENDING`. See [`POST /line`](#post-line).
-- In `GET /check`, only `agent_id`, `agent_uid`, `name` and `has_record` are always present. The other record fields appear only when `has_record` is `true`. Fields documented as nullable, such as `agent_uid`, `name` and `line`, are then present and are `null` when empty.
+- In `GET /check`, only `agent_id`, `exists`, `agent_uid`, `name` and `has_record` are always present. The other record fields appear only when `has_record` is `true`. Fields documented as nullable, such as `agent_uid`, `name` and `line`, are then present and are `null` when empty.
 
 ## Amounts and times
 
@@ -268,7 +268,7 @@ The request body is JSON, at most 16 KB.
 |---|---|---|
 | `agent_id` | Yes | The agent's `agentId`, as a string or a number. |
 | `consent` | Yes | The consent message, or the whole `consent` object from `GET /eligibility`, in which case its `message` is used. Numbers can be strings or JSON numbers. |
-| `consent_sig` | Yes | The owner's signature over the consent, `0x`-prefixed hex. |
+| `consent_sig` | Yes | The owner's signature over the consent, as hex, with or without the `0x` prefix. |
 
 ```json
 {
@@ -335,7 +335,7 @@ Example response:
 ```
 
 - Send `transaction` before `invite.expiry`, 15 minutes after the request. It goes to the TreasurySponsor proxy.
-- Signature: when the owner is an ordinary address, the API checks a 65-byte ECDSA signature with `v` of 27 or 28 and a low `s`, the same rules as the contract. When the owner is a contract wallet, the API calls its `isValidSignature` (ERC-1271).
+- Signature: when the owner is an ordinary address, the API checks a 65-byte ECDSA signature with `v` of 27 or 28 and a low `s`, the same rules as the contract. When the owner is a contract wallet, the API calls its `isValidSignature` (ERC-1271). The `0x` prefix is optional, but the API does not repair a signature: a 64-byte signature, or one whose `v` is 0 or 1, is rejected with `BAD_SIGNATURE`. A wallet that returns the recovery byte separately, as a Binance Agentic Wallet does, needs it appended and `v` set to 27 or 28 first; see [Use a Binance Agentic Wallet](./agentic_wallet.md).
 - The consent's `deadline` must be no earlier than the invite's expiry, which is 15 minutes after this request. The consent from `GET /eligibility` has a deadline one hour out, so post it within about 45 minutes, or fetch and sign a new one.
 - `maxPremiumBps` must be `0`, `sponsorId` must be the treasury's `agentId`, `owner` must be the agent's current owner, and `nonce` must equal `pool.nonces(agentId)`. Otherwise the API answers `BAD_CONSENT`.
 - A rejection has `code` `1`, `data.status` `rejected` and the same structure, with `reason` and without `tier`:
@@ -413,6 +413,7 @@ Example response for `agent_id`, an agent with a record:
   "msg": "",
   "data": {
     "agent_id": "12345",
+    "exists": true,
     "agent_uid": 304551,
     "name": "example.ai",
     "has_record": true,
@@ -458,10 +459,16 @@ Example response for `agent_id`, an agent with a record:
 
 The record also carries `score_onchain`. It is used internally as one of the raise conditions; do not display it.
 
-An agent without a record returns only `agent_id`, `agent_uid`, `name` and `has_record`. None of the other record fields is present:
+An agent without a record returns only `agent_id`, `exists`, `agent_uid`, `name` and `has_record`. None of the other record fields is present:
 
 ```json
-{ "agent_id": "12345", "agent_uid": 304551, "name": "example.ai", "has_record": false }
+{ "agent_id": "12345", "exists": true, "agent_uid": 304551, "name": "example.ai", "has_record": false }
+```
+
+An `agentId` that nobody has registered also has no record. `exists` tells the two apart:
+
+```json
+{ "agent_id": "99999999", "exists": false, "agent_uid": null, "name": null, "has_record": false }
 ```
 
 `data.wallet` for an `address` or `name` query:
@@ -478,9 +485,10 @@ An agent without a record returns only `agent_id`, `agent_uid`, `name` and `has_
 
 Record fields:
 
-- `agent_uid`: a number BAS uses to identify the agent's detail page; `null` until the identity is indexed, and also for an `agentId` that was never registered. Present with or without a record. `check` does not confirm that the agent exists; read `ownerOf` on the registry for that.
+- `exists`: `true` when the `agentId` is registered in the pool's ERC-8004 Identity Registry, that is, the registry's `ownerOf` does not revert for it. Present with or without a record. `has_record: false` alone does not tell you this, because an `agentId` that was never registered has no record either. The API reads it from the chain. If the chain cannot be read, it falls back to whether BAS has indexed the identity or the agent has a record, so a registered agent that BAS has not indexed yet can then show `false`.
+- `agent_uid`: a number BAS uses to identify the agent's detail page; `null` until the identity is indexed, and also for an `agentId` that was never registered. Present with or without a record.
 - `name`: the `.ai` name of one address: the holder of the open line, else the holder of the most recent line, else the NFT holder. It is that address's Binance Agent ID name, with no fallback to another address; `null` when that address has none.
-- `has_record`: `true` once the agent has ever held a line. Without a record, only `agent_id`, `agent_uid`, `name` and `has_record` are returned, and nothing is shown as zero.
+- `has_record`: `true` once the agent has ever held a line. Without a record, only `agent_id`, `exists`, `agent_uid`, `name` and `has_record` are returned, and nothing is shown as zero.
 - `line`: the current line, `null` when there is none.
   - `backer` is `"treasury"` when the BAS treasury backs the line, otherwise the sponsor's `agentId`. In this phase the treasury is the only sponsor.
   - `basis` and `bonded` are as in `GET /eligibility`.

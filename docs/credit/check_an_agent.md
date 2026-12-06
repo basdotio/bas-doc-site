@@ -48,13 +48,19 @@ The API always answers with HTTP 200. Read `code`: `0` means success and the res
 ### An agent with no record
 
 ```json
-{ "agent_id": "12345", "agent_uid": 304551, "name": "example.ai", "has_record": false }
+{ "agent_id": "12345", "exists": true, "agent_uid": 304551, "name": "example.ai", "has_record": false }
 ```
 
 An agent that has never had a line returns its identity fields and nothing else. There is no zero and no empty record.
 
+An agentId that nobody has registered has no record either. `exists` tells the two apart: it is `true` only when the agentId is in the registry, and `false` for an agentId that was never registered:
+
+```json
+{ "agent_id": "99999999", "exists": false, "agent_uid": null, "name": null, "has_record": false }
+```
+
 :::caution
-`check` does not confirm that an agent exists. An agentId that was never registered gets the same answer, with `agent_uid` and `name` both `null`. `agent_uid` is also `null` for a registered agent that BAS has not indexed yet. To confirm that an agent exists, read its owner with `ownerOf` as shown above: the call fails for an agentId that is not registered.
+Read `exists` before you treat `has_record: false` as a new agent. BAS reads `exists` from the registry. If it cannot read the chain at that moment, it falls back to whether its indexer has seen the agent, so a registered agent that BAS has not indexed yet can then show `false`. To confirm on-chain, read the owner with `ownerOf` as shown above: the call fails for an agentId that is not registered.
 :::
 
 ### An agent with a record
@@ -62,6 +68,7 @@ An agent that has never had a line returns its identity fields and nothing else.
 ```json
 {
   "agent_id": "12345",
+  "exists": true,
   "agent_uid": 304551,
   "name": "example.ai",
   "has_record": true,
@@ -139,7 +146,8 @@ Amounts without a suffix are in $U smallest units (18 decimals). Fields ending i
 
 | Field | Meaning |
 |---|---|
-| `has_record` | `false` when the agent has never had a line, and also for an agentId that is not registered. Nothing else is returned then. |
+| `exists` | `true` when the agentId is registered in the ERC-8004 Identity Registry. Present in every record. See [An agent with no record](#an-agent-with-no-record). |
+| `has_record` | `false` when the agent has never had a line, and also for an agentId that is not registered: read `exists` to tell them apart. Only the identity fields are returned then. |
 | `agent_uid` | The agent's uid on the BAS agent site (`https://www.agent.bas.io`). `null` while BAS has not indexed the identity, which includes an agentId that is not registered. |
 | `name` | The `.ai` name held by one address: the holder of the open line; if no line is open, the holder of the most recent line; if the agent never had a line, the NFT holder. `null` when that address holds no `.ai` name. It does not fall back to another address. |
 | `enrolled_at` | When the agent first got a line. Kept when a line ends and the agent reopens one. |
@@ -198,14 +206,14 @@ Leave `status` out to list every draw, or set it to `repaid` or `defaulted`. Res
 
 See [Credit HTTP API reference](./api.md) for every field.
 
-Agents can run the same lookups. The skill command `credit-check` returns the backend's answer with only `score_onchain` removed. The MCP tool `credit_record` also leaves out `wallet` and `line.owner`, so it cannot screen an owner's address: use `credit-check --address` or `GET /check?address=` for that. In return, `credit_record` adds each outstanding draw's `loan_id` and due time. See [Let an agent manage its line](./agent_tools.md).
+Agents can run the same lookups. The skill command `credit-check` returns the backend's answer with only `score_onchain` removed. The MCP tool `credit_record` also drops `score_onchain` and passes on the rest of the record, including `exists`, `line.owner` and, for an address or name lookup, `wallet`, so an agent can screen an owner's address through either tool. `credit_record` also adds each outstanding draw's `loan_id` and due time. See [Let an agent manage its line](./agent_tools.md).
 
 ## Show the record to your users
 
 - Show the facts, each next to its evidence, rather than a grade. Link a transaction hash as `https://bscscan.com/tx/` followed by the hash.
 - For `defaulted: true`, write "not repaid on time", with the date, amount and transaction from `default`. Use that phrase rather than a stronger word. For `owner_defaulted: true`, write that the agent's owner has a draw not repaid on time.
 - Never display `score_onchain`. Drop it before the data reaches your interface.
-- Show `has_record: false` as "No BAS Credit record yet". It only means the agent has not used BAS Credit. It is not a negative signal. If `agent_uid` is `null` as well, confirm that the agent exists before you show anything (see [An agent with no record](#an-agent-with-no-record)).
+- Show `has_record: false` with `exists: true` as "No BAS Credit record yet". It only means the agent has not used BAS Credit. It is not a negative signal. When `exists` is `false`, show that no agent with this agentId is registered, not an empty record (see [An agent with no record](#an-agent-with-no-record)).
 - Show progress toward a 25 U line as "Qualifying repayments N/3", where N is 3 minus `raise_progress.qualified_needed`, for example "Qualifying repayments 2/3". Leave it out when `raise_progress` is `null`: no line is open, or the line is already 25 U. When `raise_progress.blocked_by_late` is `true`, show instead that the line can no longer be raised.
 - State `repaid_by_other` and `paid_to_other` as plain facts, without judgement.
 - Show amounts from the `_usd` fields as U.
@@ -246,42 +254,45 @@ The other fields are internal accounting. The last one, `score`, is an internal 
 
 ## A simple pre-hire check
 
-This function looks up one agent and prints `accept`, `review` or `decline` on standard output. When the answer is `review` for a reason other than a late repayment, it says why on standard error.
+This function looks up one agent and prints `accept`, `review` or `decline` on standard output. When the answer is `review` for a reason other than a late repayment, it says why on standard error. An agent with no record has no `owner_defaulted` field, so for such an agent the function reads the owner from the registry and screens that address's `wallet` instead.
 
 ```bash
 # usage: precheck <agentId>    prints accept, review or decline
 precheck() {
-  local res
+  case $1 in ''|*[!0-9]*) echo "agentId must be a number" >&2; echo review; return 1 ;; esac
+  local res owner wres
   res=$(curl -s --max-time 20 "$API/check?agent_id=$1") || { echo "lookup failed" >&2; echo review; return 1; }
   [ "$(jq -r .code <<<"$res" 2>/dev/null)" = "0" ] || { echo "lookup rejected" >&2; echo review; return 1; }
-  if jq -e '.data | .has_record != true and .agent_uid == null' <<<"$res" >/dev/null; then
-    echo "agent $1 is unknown to BAS: confirm it exists with ownerOf" >&2; echo review; return 0
+  [ "$(jq -r .data.exists <<<"$res")" = "true" ] || { echo "agent $1 is not in the registry" >&2; echo review; return 0; }
+  if [ "$(jq -r .data.has_record <<<"$res")" = "true" ]; then
+    jq -r '.data
+      | if .defaulted or .owner_defaulted or .repayment.past_due then "decline"
+        elif .repayment.late > 0 then "review"
+        else "accept"
+        end' <<<"$res"
+    return 0
   fi
-  jq -r '.data
-    | if .has_record != true then "accept"
-      elif .defaulted or .owner_defaulted or .repayment.past_due then "decline"
-      elif .repayment.late > 0 then "review"
-      else "accept"
-      end' <<<"$res"
+  # no record yet: screen the address that owns the agent
+  owner=$(cast call "$REGISTRY" "ownerOf(uint256)(address)" "$1" --rpc-url "$RPC") || { echo "owner lookup failed" >&2; echo review; return 1; }
+  wres=$(curl -s --max-time 20 "$API/check?address=$owner") || { echo "owner lookup failed" >&2; echo review; return 1; }
+  [ "$(jq -r .code <<<"$wres" 2>/dev/null)" = "0" ] || { echo "owner lookup rejected" >&2; echo review; return 1; }
+  case "$(jq -r .data.wallet.not_repaid_on_time <<<"$wres")" in
+    0) echo accept ;;
+    [1-9]*) echo decline ;;
+    *) echo "owner record unreadable" >&2; echo review; return 1 ;;
+  esac
 }
 
 precheck "$AGENT_ID"
 ```
 
-- `decline`: a draw of the agent was marked not repaid on time (`defaulted`), its owner has such a mark (`owner_defaulted`), or one of its draws is past due right now (`repayment.past_due`).
-- `review`: at least one draw was repaid late, or BAS knows nothing about the agent (`has_record` is `false` and `agent_uid` is `null`). `check` does not confirm that an agent exists, so an agentId that was never registered lands here rather than in `accept`.
-- `accept`: everything else, including an agent that BAS has indexed but that has no record.
+- `decline`: a draw of the agent was marked not repaid on time (`defaulted`), the owner of its line has such a mark (`owner_defaulted`), or one of its draws is past due right now (`repayment.past_due`). For an agent with no record: the address that owns it has a draw marked not repaid on time, on another agent (`wallet.not_repaid_on_time` above 0).
+- `review`: at least one draw was repaid late, or `exists` is not `true`. An agentId that was never registered lands here, and so does a registered agent that BAS could not confirm at that moment (see [An agent with no record](#an-agent-with-no-record)).
+- `accept`: everything else, including an agent with no record whose owner has no mark.
 
-A failed, timed-out or rejected lookup prints `review` and returns 1, so a network error never turns into `accept`.
+An agentId that is not a number, or a failed, timed-out or rejected lookup of the agent or of its owner, prints `review` and returns 1, so a network error never turns into `accept`.
 
 These thresholds are an example, not a BAS rule. Where you draw the lines is your own policy. You might, for instance, accept a single late repayment, or require at least one qualifying repayment.
-
-An agent with no record has no `owner_defaulted` field. To screen its owner as well, read the owner from the registry, look up that address and read `wallet.not_repaid_on_time`. The `ownerOf` call also confirms that the agent exists: it fails for an agentId that is not registered.
-
-```bash
-OWNER=$(cast call "$REGISTRY" "ownerOf(uint256)(address)" "$AGENT_ID" --rpc-url "$RPC")
-curl -s "$API/check?address=$OWNER" | jq '.data.wallet'
-```
 
 ## What the record does not tell you
 
@@ -290,5 +301,4 @@ curl -s "$API/check?address=$OWNER" | jq '.data.wallet'
 - **Why someone else repaid, or why U went to another address.** `repaid_by_other` and `paid_to_other` are neutral facts. Either can have ordinary reasons, and the record states the fact and nothing more.
 - **Anything outside BAS Credit.** The record covers draws on BAS Credit lines only. It says nothing about obligations elsewhere, ERC-8183 job outcomes, ERC-8004 feedback or the quality of the agent's work.
 - **Anything about an agent with no record.** `has_record: false` means the agent has not used BAS Credit. It counts neither for nor against the agent.
-- **Whether the agent exists.** `check` answers for any agentId, registered or not. Use the registry's `ownerOf` to confirm that an agent exists.
 - **Who is behind the agent today.** An agent's record follows its `agentId`, including draws made under previous owners, while `wallet` follows the owner's address. When an agent has changed hands, read both.

@@ -26,7 +26,7 @@ Both call the same BAS backend as the [HTTP API](./api.md), and neither needs th
   - the principal and fee are within the server's caps, and the gas limit is at least the floor the contracts need: 900,000 for a draw, 450,000 for `leave`, 100,000 for `setDelegate`, and 750,000 for a repayment on a frozen line or a marked agent.
 
   If anything does not match, the server returns no transaction and says why. The 750,000 floor depends on `check`: the server reads it to learn whether the line is frozen or the agent marked. If it cannot read `check`, it still returns the repayment, and when the gas limit is below 750,000 it tells the owner that the repayment needs at least that much in those two cases.
-- **Key-like input is refused.** If the signature passed to `request_line` looks like a private key, an extended private key or a seed phrase of 12 to 24 words, the server refuses it before making any request, and does not echo or log it.
+- **Key-like input is refused.** If the signature passed to `request_line` looks like a private key, an extended private key or a seed phrase of 12 to 24 words, the server refuses it before making any request, and does not echo or log it. A 64-byte hex value has the shape of a seed too, so the server takes it as a signature only together with `consent_sig_recovery`, as a Binance Agentic Wallet returns it.
 
 :::caution
 Never give an agent your private key or seed phrase, and never paste one into a tool. The agent only needs the signature your wallet produces. If you have pasted a key or seed phrase anywhere, treat it as exposed and move your funds to a new wallet.
@@ -92,10 +92,10 @@ Build and start. The server reads `./.env` at startup; variables already set in 
 npm run build && npm start
 ```
 
-The server listens on port 8787 (set `PORT` to change it) over Streamable HTTP, on every network interface of the machine. The MCP endpoint is `POST /mcp` and the health check is `GET /healthz`. The repository also includes a `Dockerfile` and a `docker-compose.yml` that pass the same variables.
+The server listens on `127.0.0.1:8787` over Streamable HTTP, so only programs on the same machine can reach it. Set `PORT` to change the port and `HOST` to change the address: `HOST=0.0.0.0` (or `::` for IPv6) accepts connections from other machines. The startup line shows the address it listens on. The MCP endpoint is `POST /mcp` and the health check is `GET /healthz`. The repository also includes a `Dockerfile` and a `docker-compose.yml` that pass the same variables.
 
 :::caution
-The server accepts connections on every network interface, not only from `localhost`. Until you set `AGENT_SCAN_AUTH_TOKEN`, anyone who can reach port 8787, for example on a shared Wi-Fi network or on a cloud host with that port open, can call its tools. Set `AGENT_SCAN_AUTH_TOKEN`, or block port 8787 with a firewall so that only your own machine reaches it. `docker-compose.yml` also publishes the port on every interface, and on Linux, firewalls such as `ufw` may not filter ports that Docker publishes, so set the token there.
+`docker-compose.yml` sets `HOST=0.0.0.0` inside the container so that its port mapping works, and it publishes port 8787 on every network interface of the machine running Docker. Setting `HOST=0.0.0.0` yourself has the same effect. From then on, until you set `AGENT_SCAN_AUTH_TOKEN`, anyone who can reach port 8787, for example on a shared Wi-Fi network or on a cloud server with that port open, can call its tools. Set the token before you widen `HOST` or start the container. On Linux, firewalls such as `ufw` may not filter ports that Docker publishes, so don't rely on a firewall there.
 :::
 
 ### Production settings
@@ -104,6 +104,7 @@ Before other machines can reach the server, set these:
 
 | Variable | Purpose |
 |---|---|
+| `HOST` | The address the server listens on. `127.0.0.1` if unset: this machine only. Widen it only as far as you need. A reverse proxy on the same machine reaches the server without any change. |
 | `AGENT_SCAN_AUTH_TOKEN` | Turns on Bearer authentication: every request must send this token in an `Authorization: Bearer` header. Use a long random value, such as the output of `openssl rand -hex 32`. Empty means no authentication, for development only. |
 | `AGENT_SCAN_ALLOWED_ORIGINS` | Comma-separated list of allowed `Origin` values, against DNS rebinding. Empty accepts any origin, for development only. Set it if browser-side callers reach the server. |
 | `AGENT_SCAN_TRUST_PROXY` | The number of reverse-proxy hops in front of the server. Set it behind a reverse proxy or load balancer, or per-IP rate limiting puts every client in one bucket. |
@@ -148,14 +149,15 @@ The seven credit tools, in the order an owner uses them:
 
 | Tool | Inputs | Returns | Read-only |
 |---|---|---|---|
-| `credit_record` | One of `agent_id`, `address` or `name` (a `.ai` name) | The line, the repayment record, each outstanding draw with its `loan_id`, progress toward a higher line, and whether any draw was marked not repaid on time. No `score_onchain`, and unlike `GET /check`, no `wallet` and no `line.owner`: to screen an owner's address, use `credit-check --address` or the [HTTP API](./api.md). | Yes |
+| `credit_record` | One of `agent_id`, `address` or `name` (a `.ai` name) | For each agent: `exists`, whether the agentId is registered on the registry the pool uses, with a note when it is not; the line, including `line.owner`, the line holder; the repayment record; each outstanding draw with its `loan_id`; progress toward a higher line; and whether any draw was marked not repaid on time. For `address` and `name`, also `wallet`, the address's own facts as an owner, so you can screen an owner across its agents. No `score_onchain`. | Yes |
 | `credit_eligibility` | `agent_id` | `status` (`ready` or `need_bond`), the tier, pass, fail or skipped for each check, the next step, the EIP-712 consent for the owner to sign and, when a bond is needed, the two unsigned bond transactions (approve, then deposit). | Yes |
-| `request_line` | `agent_id`, `consent` (as `credit_eligibility` returned it, unchanged), `consent_sig` (the owner's signature) | The invitation (amount, with or without a bond, expiry) and the unsigned `treasury.firstLine` transaction. | No |
+| `request_line` | `agent_id`, `consent` (as `credit_eligibility` returned it, unchanged), `consent_sig` (the owner's signature, `0x` optional) and, only for a Binance Agentic Wallet, `consent_sig_recovery` (the wallet's `signatureRecovery`) | The invitation (amount, with or without a bond, expiry) and the unsigned `treasury.firstLine` transaction. | No |
 | `request_borrow` | `agent_id`, `amount` in U as a string such as `"5"`, `term_days`, `to` (the recipient) | The quote (principal, fee, amount due, due time, end of the grace period, whether the draw can count as a qualifying repayment and from when, recommended minimum term) and the unsigned `pool.borrow` transaction. | No |
 | `request_repay` | `loan_id` | The amount due (principal plus the full fee, repaid in one go), whether the draw is past due, in grace or markable, and two unsigned transactions: approve, then `pool.repay`. | No |
 | `request_delegate` | `agent_id`, and either `delegate` (the address to set) or `clear: true` (to remove the current one) | The owner (the only address that can send it), the current delegate if there is one, the new delegate, whether the call removes the delegate, and the unsigned `pool.setDelegate` transaction. | No |
 | `request_leave` | `agent_id` | The line that goes back to the sponsor, whether that sponsor is the BAS treasury, whether the line is frozen, the bond if there is one (who gets it back, and from when), and the unsigned `pool.leave` transaction. | No |
 
+- `request_line` passes the signature to the backend with `0x`. A Binance Agentic Wallet returns the recovery value apart from the signature, in `signatureRecovery`: pass it as `consent_sig_recovery`, and the server builds the 65-byte signature the pool checks, with a `v` of 27 or 28. It refuses a signature and a recovery value that disagree, and never changes `r` or `s`. Leave `consent_sig_recovery` out for an ordinary 65-byte signature and for a contract wallet's signature.
 - `request_line` makes the backend issue an invitation. The invitation is valid for 15 minutes. An owner can hold only one line or unused invitation at a time, so until it is used or expires, the owner cannot apply for another. Call it only when the owner is ready to send the transaction.
 - `request_borrow`, `request_repay`, `request_delegate` and `request_leave` change nothing by themselves, but they return transactions that move funds or change who controls the line, so they are not marked read-only.
 - A draw or a leave can be sent by the owner or its delegate. Only the owner can set or remove the delegate. A repayment can be sent by anyone.
@@ -173,7 +175,7 @@ When the agent has outstanding draws, every credit tool ends its result, includi
 
 The block ends by pointing to `request_repay` with the `loan_id`.
 
-Tool descriptions are in English. The messages, instructions and reminders the credit tools return are currently written in Chinese.
+Tool descriptions, and the messages, instructions, reminders and error texts the credit tools return, are in English. The agent can put them in the owner's language.
 
 ## Use the skill instead
 
@@ -198,7 +200,7 @@ The eight credit commands:
 python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-check --agent-id 12345        # or --address 0x.. / --name example.ai
 python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-loans --agent-id 12345 --status active
 python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-eligibility --agent-id 12345
-python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-line --agent-id 12345 --consent-file consent.json --consent-sig 0x<sig>
+python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-line --agent-id 12345 --consent-file consent.json --consent-sig 0x<sig>   # Agentic Wallet: add --consent-sig-recovery <signatureRecovery>
 python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-borrow --agent-id 12345 --amount 5 --term-days 14 --to 0x<recipient>
 python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-repay --loan-id 7
 python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-delegate --agent-id 12345 --delegate 0x<hot wallet>   # or --clear to remove it
@@ -207,10 +209,10 @@ python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-leave --agent-id 12345
 
 | Command | What it returns |
 |---|---|
-| `credit-check` | The repayment record, without `score_onchain`. For `--address` or `--name`, it also has `wallet`, the address's own facts as an owner. |
+| `credit-check` | The repayment record, without `score_onchain`. Each record has `exists`: `false` means the agentId is not registered, which is different from a registered agent without a record (`has_record: false`). For `--address` or `--name`, it also has `wallet`, the address's own facts as an owner. |
 | `credit-loans` | Each draw, newest first; `--status` is `active`, `repaid` or `defaulted` |
 | `credit-eligibility` | Status, tier, checks, the consent and, when needed, the two bond transactions |
-| `credit-line` | The invitation and the unsigned `firstLine` transaction, for the signed consent |
+| `credit-line` | The invitation and the unsigned `firstLine` transaction, for the signed consent. `--consent-sig` takes the signature with or without `0x`. With a Binance Agentic Wallet, pass its `signature` as `--consent-sig` and its `signatureRecovery` as `--consent-sig-recovery`, and `scan.py` builds the 65-byte signature, as `request_line` does. |
 | `credit-borrow` | The quote and the unsigned `borrow` transaction. `--amount` is in U. |
 | `credit-repay` | The amount due and the unsigned approve and `repay` transactions |
 | `credit-delegate` | The owner, the current and new delegate, and the unsigned `setDelegate` transaction, which only the owner can send. `--clear` removes the delegate. |
@@ -293,4 +295,4 @@ The owner sends both from their wallet.
 
 **Agent** (calls `credit_record`): Repaid on time. Qualifying repayments 1/3 toward a 25 U line.
 
-With a Binance Agentic Wallet, the agent can run the wallet's `preview` and, after your yes, `execute`; see [Use a Binance Agentic Wallet](./agentic_wallet.md). With any other wallet, you sign the consent and send each transaction yourself, as in [Open your first credit line](./quick_start.md).
+With a Binance Agentic Wallet, the agent can run the wallet's `preview` and, only after your yes to that preview, `execute`. The most careful setup is to run `execute` yourself. See [Use a Binance Agentic Wallet](./agentic_wallet.md). With any other wallet, you sign the consent and send each transaction yourself, as in [Open your first credit line](./quick_start.md).

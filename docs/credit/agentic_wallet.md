@@ -191,13 +191,36 @@ REQUEST_ID=...   # data.requestId from the sign-message preview
 baw sign-message execute --requestId "$REQUEST_ID" --json
 ```
 
-A `status` of `COMPLETED` comes with the signature in `signature`. `PENDING_CONFIRMATION` means the owner must approve the request in the Binance App first; then fetch the signature with `baw sign-message result --order-id <orderId> --json`, using the `orderId` that `execute` returned. Keep the signature:
+A `status` of `COMPLETED` comes with two fields: `signature`, hex without `0x`, and `signatureRecovery`, the recovery value, for example `01`. `PENDING_CONFIRMATION` means the owner must approve the request in the Binance App first; then `baw sign-message result --order-id <orderId> --json`, with the `orderId` that `execute` returned, returns the same two fields. Keep both:
 
 ```bash
-SIG=0x...   # the signature returned by execute or result
+SIG_HEX=...        # signature from execute or result: hex, without 0x
+SIG_RECOVERY=...   # signatureRecovery from execute or result, for example 01
 ```
 
-`SIG` must start with `0x`. The API answers `INVALID_REQUEST` to a signature without it.
+The pool checks a 65-byte signature that ends in a `v` of 27 or 28. `baw` returns the recovery value apart from the signature, and Binance's documentation does not say whether `signature` is 64 or 65 bytes. The API accepts a signature with or without `0x`, but it does not combine the two fields for you: a 64-byte signature, or one ending in 0 or 1, is rejected with `BAD_SIGNATURE`. Define `baw_sig`, which builds the 65-byte signature from the two fields in either case:
+
+```bash
+# usage: baw_sig <signature> <signatureRecovery>   prints the 65-byte signature the pool checks
+baw_sig() {
+  local sig=${1#0x} rec=${2#0x} v own
+  v=$((16#$rec)); [ "$v" -lt 27 ] && v=$((v + 27))
+  [ "$v" = 27 ] || [ "$v" = 28 ] || { echo "unexpected signatureRecovery: $2" >&2; return 1; }
+  case ${#sig} in
+    128) ;;                                     # r and s only: v is appended
+    130) own=$((16#${sig:128:2})); [ "$own" -lt 27 ] && own=$((own + 27))
+         [ "$own" = "$v" ] || { echo "signature and signatureRecovery disagree" >&2; return 1; }
+         sig=${sig:0:128} ;;                    # r, s and v: v is rewritten as 27 or 28
+    *) echo "unexpected signature length: ${#sig} hex digits" >&2; return 1 ;;
+  esac
+  echo "0x$sig$(printf '%02x' "$v")"
+}
+SIG=$(baw_sig "$SIG_HEX" "$SIG_RECOVERY") && echo "$SIG"
+```
+
+`SIG` is `0x` followed by 130 hex digits. `baw_sig` never changes `r` or `s`. If it prints an error instead, check that both values came from the same `execute` or `result` and were copied whole.
+
+When an agent runs these steps through the MCP server or the skill, it passes the two fields as they are: `consent_sig` and `consent_sig_recovery` to `request_line`, or `--consent-sig` and `--consent-sig-recovery` to `credit-line`. The tool builds the same 65-byte signature. See [Let an agent manage its line](./agent_tools.md).
 
 ## 4. Request the line and open it
 
@@ -216,7 +239,7 @@ Then preview `treasury.firstLine` and execute it before `invite.expiry`:
 baw_preview "$(jq -c '.data.transaction' line.json)" "$TREASURY"
 ```
 
-The invitation lasts 15 minutes, and that time includes the owner's review. Once it has expired, the preview fails with `351805`, because the simulation reverts with `InviteExpired`, and nothing goes on chain. A transaction that lands after `invite.expiry` reverts on chain with `InviteExpired`. Either way, start again at step 1. Rejections such as `NEED_BOND`, `INVITE_PENDING`, `BAD_CONSENT` and `RATE_LIMITED` are handled as in the quick start; see also [Reason codes](./api.md#reason-codes).
+The invitation lasts 15 minutes, and that time includes the owner's review. Once it has expired, the preview fails with `351805`, because the simulation reverts with `InviteExpired`, and nothing goes on chain. A transaction that lands after `invite.expiry` reverts on chain with `InviteExpired`. Either way, start again at step 1. `BAD_SIGNATURE` means `SIG` does not verify for the wallet: check `SIG_HEX` and `SIG_RECOVERY` as in step 3. Rejections such as `NEED_BOND`, `INVITE_PENDING`, `BAD_CONSENT` and `RATE_LIMITED` are handled as in the quick start; see also [Reason codes](./api.md#reason-codes).
 
 ## 5. Draw on the line
 
@@ -310,7 +333,7 @@ Not yet confirmed with Binance:
 - whether an Agentic Wallet can hold and transfer ERC-8004 identity NFTs;
 - whether contract calls have a daily limit;
 - whether auto-sign covers contract calls;
-- the exact format of the signature that `baw sign-message execute` returns. If the line request in step 4 answers `INVALID_REQUEST` or `BAD_SIGNATURE`, check `SIG` before you sign again.
+- whether the `signature` that `baw sign-message execute` returns is 64 or 65 bytes. `baw_sig`, the MCP server and the skill handle both, but they have not yet been tried with a real Agentic Wallet. If the line request in step 4 answers `INVALID_REQUEST` or `BAD_SIGNATURE`, check `SIG_HEX` and `SIG_RECOVERY` before you sign again.
 
 Do not rely on auto-sign. Preview every credit action, confirm it, then execute it.
 :::
