@@ -721,7 +721,7 @@ Example response:
 
 - `transactions[0]` approves exactly `due` to the pool and goes to `$U`. `transactions[1]` calls `pool.repay(loanId, agentId, due)` and goes to `$POOL`. Send both from the same address: the pool takes the $U from the sender of `repay`.
 - `transactions[1]` has a `gas` of 450,000, or 800,000 when the line is frozen or the agent has been marked not repaid on time.
-- `past_due`: the due time has passed. `in_grace`: past due and within the grace period. `markable`: the grace period has ended, and anyone can now mark the draw not repaid on time. The mark is permanent. Until someone marks it, you can still repay.
+- `past_due`: the due time has passed. `in_grace`: past due and within the grace period. `markable`: the grace period has ended, and anyone can now mark the draw not repaid on time. It is based on time only and does not reflect a pause: while the pool is paused, a mark reverts with `Paused()`, and `markable` can still be `true`. The mark is permanent. Until someone marks it, you can still repay.
 - `qualifies_after` is computed from the draw on chain, with the same rule as in `GET /loans`.
 
 ## `GET /tx/delegate`

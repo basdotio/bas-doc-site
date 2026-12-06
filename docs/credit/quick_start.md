@@ -374,7 +374,7 @@ Check the timing before you send:
 - Before `qualifies_after`: the repayment won't count as qualifying, and the fee is the same either way. Wait.
 - After `qualifies_after` and before `due_at`: the repayment counts and is on time.
 - `past_due` and `in_grace` are `true`: repay now. The repayment still counts, but it is recorded as late: a line above 5 U is trimmed back to 5 U, the agent can never be raised to 25 U, and a reopened line starts at 5 U. See [Late repayment](./concepts.md#late-repayment).
-- `markable` is `true`: the grace period is over, and anyone can now mark the draw as not repaid on time. The mark is permanent, and paying afterwards does not clear it. Repaying still works until someone marks it, so repay immediately. See [Not repaid on time](./concepts.md#not-repaid-on-time).
+- `markable` is `true`: the grace period is over, and anyone can now mark the draw as not repaid on time. The mark is permanent, and paying afterwards does not clear it. Repaying still works until someone marks it, so repay immediately. `markable` does not reflect a pause: while the pool is paused, nobody can mark the draw, but repaying still works. See [Not repaid on time](./concepts.md#not-repaid-on-time).
 
 The first transaction approves exactly the amount due to the pool. As in step 2, `send_tx` doesn't check whom it approves or how much, so decode it first:
 
