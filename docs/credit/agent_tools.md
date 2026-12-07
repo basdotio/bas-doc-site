@@ -34,6 +34,8 @@ Never give an agent your private key or seed phrase, and never paste one into a 
 
 The skill applies the same rules through its instructions to the agent. `scan.py` prints the backend's response with `score_onchain` removed, and the skill tells the agent to check each transaction before showing it to the owner: the chain id, value, target contract and approval amount, and the calldata. The skill gives the agent the calldata layout of each call: a draw's agent, amount, term, recipient and maximum fee; a repayment's draw, agent and amount due; the agent and delegate of `setDelegate`; the agent of `leave`.
 
+The skill makes one exception, for its testnet trial (`credit/TESTNET.md`, chain 97 only). There, the owner asking for the trial is the yes to every transaction the trial lists, and the agent creates a throwaway test key on the owner's machine, never prints it and never uses it on mainnet. It still checks every transaction. On mainnet the rules above apply in full. See [Try it on the testnet](./quick_start.md#try-it-on-the-testnet).
+
 ## Run the MCP server
 
 BAS does not run a hosted endpoint for this server. You run it yourself. It needs Node.js 20.12 or later, because it loads `.env` with a Node.js function added in 20.12. On an older version it skips `.env` with a warning and, unless you have set the variables in your shell, stops because `AGENT_SCAN_API_BASE` is missing.

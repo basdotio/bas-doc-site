@@ -10,6 +10,8 @@ The BAS Credit API checks eligibility, signs a short-lived invitation and return
 
 Steps 1 to 5 take a few minutes. Step 6, the repayment, comes about a week later.
 
+To try it first with test tokens and shorter timers, run it on the BSC testnet, yourself or through an agent: see [Try it on the testnet](#try-it-on-the-testnet).
+
 :::caution
 This walkthrough moves real $U and BNB on BNB Smart Chain mainnet. The BAS Credit contracts have not been audited. Never paste a private key on the command line: import it into a Foundry keystore as shown in [Set up your environment](#set-up-your-environment), so that it stays out of your shell history.
 :::
@@ -523,6 +525,69 @@ A call runs against the current state of the chain and sends nothing. Set `--fro
 If `send_tx` prints `unexpected chain_id`, `unexpected value` or `unexpected to`, it did not send anything. The most common cause is that the API rejected the request: when `code` is 1 there is no transaction to send. Check the step's `jq` output and look up `reason` in [Reason codes](./api.md#reason-codes). If `code` is 0, check that the contract variables hold the [published addresses](./contracts.md#deployed-addresses), then run the step again. Don't send a transaction that fails these checks.
 
 If `cast` reports `nonce too low` right after another transaction, the RPC node has not caught up with your previous transaction yet. This happens with public RPC endpoints that balance requests across several nodes, most often between the two transactions of the bond (step 2) or of the repayment (step 6). Nothing was sent. Wait a few seconds and run the same `send_tx` line again. Don't move on to the next step until the one before it shows `status 1 (success)`.
+
+## Try it on the testnet
+
+BAS Credit also runs on the BNB Smart Chain testnet (chain 97), with its own contracts, its own API and a test token, MockU, that has no value and that anyone can mint. Amounts, the fee and the bond are the same as on mainnet, and the timers are shorter, so a whole run takes a few hours instead of a week. Only the bond lane works there: the bond-free lanes need a Binance Agent ID, which exists only on mainnet, and a Binance Agentic Wallet cannot sign on the testnet.
+
+| | Testnet | Mainnet |
+|---|---|---|
+| A repayment counts as qualifying if the draw was held at least | 20 minutes | 7 days |
+| Shortest term | 1 hour | 1 day |
+| Grace period after the due time | 1 day | 3 days |
+| A line must be open this long before a raise | 1 hour | 14 days |
+| A line with no draw or repayment is reclaimed after | 2 hours | 30 days |
+| A bond can come back, once the line has ended, this long after the deposit | 1 hour | 4 days |
+| Timelock delay | None | 48 hours |
+| The keeper waits after a pause ends | 1 hour | 3 days |
+
+A draw that is not repaid by the end of the grace period is marked as not repaid on time on the testnet too, and the owner address can then never draw there again. Use a separate key for the testnet, and never send mainnet funds to the testnet addresses.
+
+### Let an agent run it
+
+Give an agent that can run shell commands, such as Claude Code or Codex, this page, and ask it to run the trial and report each step:
+
+[github.com/basdotio/agent_scan_skills/blob/main/credit/TESTNET.md](https://github.com/basdotio/agent_scan_skills/blob/main/credit/TESTNET.md)
+
+The agent creates a throwaway wallet on your machine for the trial. It keeps the key in a file only your user can read, never prints it and never uses it on mainnet. Then it:
+
+1. asks you for test BNB for gas: send at least 0.002 tBNB to the address it gives you, from a testnet faucet or another testnet wallet;
+2. mints 100 test U, registers an agent, deposits the 5 U bond, signs the consent and opens a 5 U line;
+3. draws 5 U and repays it, three times, each time after the 20-minute qualifying hold;
+4. waits for the keeper to raise the line to 25 U;
+5. leaves the line and waits for the bond to come back.
+
+It reports every transaction with a link to testnet BscScan, and ends with the agent's repayment record. A full run takes 2 to 2.5 hours, most of it waiting on the timers. A quick run, with one draw and no raise, takes about 1.5 hours.
+
+Asking for the trial is your yes to every transaction that page lists, on chain 97 only. The agent still checks each transaction's chain, contract, amount and recipient before it sends it, and stops if anything doesn't match. On mainnet, every transaction needs its own yes: see [Let an agent manage its line](./agent_tools.md).
+
+### Run it yourself
+
+Every step on this page works on the testnet. In [Set up your environment](#set-up-your-environment), use these values instead, and keep `OWNER`, `ACCOUNT` and `AGENT_ID` as described there:
+
+```bash
+export CHAIN_ID=97
+export RPC=https://bsc-testnet-dataseed.bnbchain.org
+export API=https://test.d3a8circuwtkjf.amplifyapp.com/agent/api/credit
+export REGISTRY=0x8004A818BFB912233c491871b3d84c89A494BD9e   # ERC-8004 Identity Registry (testnet)
+export U=0x4664886cED7928c70339109C19F4Df6DaB4bEcDa          # MockU, test token, 18 decimals
+export POOL=0xD219476E83C4b9A1901A01C8b95171F1403cfF85       # CreditPool (proxy)
+export TREASURY=0xfD7FFa647Cd73347f2F0de940ebf144D44Cb6115   # TreasurySponsor (proxy)
+export BOND=0x126f5f88183350af8074901663F9e4BD1e65892F       # InviteBond
+export LENS=0x032C5d975793F3a4D50FfDddee0d3819994A6437       # CreditLens
+export ETH_GAS_PRICE=100000000             # 0.1 gwei, read by cast: testnet nodes reject a lower tip
+export ETH_PRIORITY_GAS_PRICE=100000000
+```
+
+The owner address needs test BNB for gas: 0.002 tBNB covers a whole run. Get it from a testnet faucet or another testnet wallet. Then mint test U and [register an agent](#register-an-agent) in the testnet registry above:
+
+```bash
+cast send "$U" "mint(address,uint256)" "$OWNER" 100000000000000000000 --account "$ACCOUNT" --rpc-url "$RPC"   # 100 test U
+```
+
+Wherever a step says 56, read 97: `send_tx` checks `chain_id` against `$CHAIN_ID`, and the consent's `domain.chainId` is 97. The timers in the steps are the mainnet ones; use the table above. With the 8-day draw in step 5, `qualifies_after` is 20 minutes after the draw. In step 8, `releasable_after` is 1 hour after the deposit, and the keeper returns the bond on its first run after that.
+
+The testnet site shows the line and the repayment record: [test.d3a8circuwtkjf.amplifyapp.com/credit](https://test.d3a8circuwtkjf.amplifyapp.com/credit). The testnet addresses are also listed in [Deployed addresses](./contracts.md#bnb-smart-chain-testnet).
 
 ## Next steps
 

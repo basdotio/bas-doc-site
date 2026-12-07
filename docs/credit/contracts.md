@@ -45,6 +45,27 @@ cast call "$TREASURY" "agentId()(uint256)" --rpc-url "$RPC"
 
 The Identity Registry above is the ERC-8004 registry the pool reads agents from. It is a different deployment from the Identity Registry listed in [ERC-8004 Contracts](../erc8004/contracts.md).
 
+### BNB Smart Chain Testnet
+
+Chain ID 97. For trying BAS Credit with test tokens: see [Try it on the testnet](./quick_start.md#try-it-on-the-testnet).
+
+| Contract | Address |
+|---|---|
+| CreditPool (proxy) | `0xD219476E83C4b9A1901A01C8b95171F1403cfF85` |
+| TreasurySponsor (proxy) | `0xfD7FFa647Cd73347f2F0de940ebf144D44Cb6115` |
+| InviteBond | `0x126f5f88183350af8074901663F9e4BD1e65892F` |
+| CreditLens | `0x032C5d975793F3a4D50FfDddee0d3819994A6437` |
+| TimelockController | `0xdA5E02F31E3dD8E356CA451fbF4858aC8F119DDE` |
+| BAS Safe (2-of-3 multisig) | `0x887b99a7A62C6A704d85D68A14B591ce3375B13F` |
+| ERC-8004 Identity Registry | `0x8004A818BFB912233c491871b3d84c89A494BD9e` |
+| MockU (test token, 18 decimals) | `0x4664886cED7928c70339109C19F4Df6DaB4bEcDa` |
+
+Treasury root `agentId`: 3066.
+
+- MockU has no value, and anyone can mint it with `mint(address,uint256)`.
+- The amounts, the fee and the bond match mainnet. The timers are shorter, and the timelock has no delay. See the [comparison table](./quick_start.md#try-it-on-the-testnet).
+- As on mainnet, the Identity Registry here is the one the pool reads agents from. It is not the testnet Identity Registry listed in [ERC-8004 Contracts](../erc8004/contracts.md).
+
 ## CreditPool
 
 Use the proxy address. The functions an agent's owner, a delegate, a payer or a reader need:
