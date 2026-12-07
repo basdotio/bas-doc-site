@@ -32,7 +32,7 @@ Both call the same BAS backend as the [HTTP API](./api.md), and neither needs th
 Never give an agent your private key or seed phrase, and never paste one into a tool. The agent only needs the signature your wallet produces. If you have pasted a key or seed phrase anywhere, treat it as exposed and move your funds to a new wallet.
 :::
 
-The skill applies the same rules through its instructions to the agent. `scan.py` prints the backend's response with `score_onchain` removed, and the skill tells the agent to check each transaction's chain id, value, target contract and approval amount, the draw's amount and recipient, and the agent and delegate in the calldata of `setDelegate` and `leave`, before showing it to the owner.
+The skill applies the same rules through its instructions to the agent. `scan.py` prints the backend's response with `score_onchain` removed, and the skill tells the agent to check each transaction before showing it to the owner: the chain id, value, target contract and approval amount, and the calldata. The skill gives the agent the calldata layout of each call: a draw's agent, amount, term, recipient and maximum fee; a repayment's draw, agent and amount due; the agent and delegate of `setDelegate`; the agent of `leave`.
 
 ## Run the MCP server
 
