@@ -4,7 +4,7 @@ sidebar_label: HTTP API
 ---
 # Credit HTTP API reference
 
-The BAS Credit HTTP API reviews whether an agent can open a credit line, returns the consent for the owner to sign, and builds the unsigned transactions that open a line, draw on it, repay it, set the agent's delegate and leave the line. It also serves each agent's repayment record, read from the BAS indexer.
+The BAS Credit HTTP API reviews whether an agent can open a credit line, returns the consent for the owner to sign, and builds the unsigned transactions that open a line, draw on it, repay it, set the agent's delegate and leave the line. It also serves each agent's repayment record, totals for the whole pool and a feed of recent activity, read from the BAS indexer.
 
 The API holds no user keys and never sends a transaction for you. Every transaction it returns is unsigned: the owner signs it, sends it and pays the gas. A delegate can also send a draw or leave the line, and anyone can send a repayment. The API's only key signs invites off-chain.
 
@@ -22,7 +22,7 @@ All paths below are relative to the base URL `https://www.agent.bas.io/agent/api
 8. Optional: `GET /tx/delegate` returns the transaction that sets or removes the agent's delegate.
 9. Optional: `GET /tx/leave` returns the transaction that ends the line once nothing is outstanding.
 
-`GET /check` and `GET /pool` are read-only.
+`GET /check`, `GET /pool` and `GET /activity` are read-only.
 
 ## Response envelope
 
@@ -128,7 +128,7 @@ Over a limit, the API answers `RATE_LIMITED` with `next_step` `retry_later`.
 - `POST /line` counts the IP address first. The per-owner count applies only after the consent fields (C-9) and the signature (C-10) pass, so consents that someone else posts in your name do not use up your quota.
 - `GET /eligibility` caches a result per agent for 30 seconds only when it is a rejection the owner cannot change quickly: `AGENT_NOT_FOUND`, `IS_ROOT`, `AGENT_DEFAULTED`, `OWNER_DEFAULTED`, `OWNER_LIFETIME_LIMIT` and `BLOCKED`. `ready`, `need_bond` and every other rejection are computed fresh on each request, so after you deposit a bond or repay a draw you can check again right away. Errors are never cached.
 
-The records in `GET /check`, `GET /loans` and `GET /pool` come from the BAS indexer and can briefly trail the chain. `GET /eligibility` and `POST /line` return `CREDIT_UNAVAILABLE` while the indexer is behind, instead of reviewing on stale data.
+The records in `GET /check`, `GET /loans`, `GET /pool` and `GET /activity` come from the BAS indexer and can briefly trail the chain. `GET /eligibility` and `POST /line` return `CREDIT_UNAVAILABLE` while the indexer is behind, instead of reviewing on stale data.
 
 ## `GET /eligibility`
 
@@ -214,7 +214,7 @@ Example response, `ready`:
 
   `tier.bonded` is `true` on the bond lane. [Eligibility rules](./concepts.md#eligibility-rules) explains when each basis applies.
 - `checks` lists every check by its rule number. `status` is `pass`, `fail` or `skipped`. `skipped` means an earlier check already decided the outcome. A failed check inside a tier group, such as `W-1` above, only means that tier is out of reach.
-- `notes` holds plain-English notes. With `need_bond` it includes `The bond channel opens the first line only.`, that is, the bond lane opens a 5 U line and nothing higher. If a previous owner's bond is still held for the agent, a note says that depositing your own bond refunds theirs in the same transaction, or that you can wait until it is released and apply again for a line without a bond.
+- `notes` holds plain-English notes. With `need_bond` it includes `The bond channel only opens a 5 U line; a raise to 25 U comes from the repayment record.`: a bond opens only a 5 U line, and the line can later be raised to 25 U on qualifying repayments. If a previous owner's bond is still held for the agent, a note says that depositing your own bond refunds theirs in the same transaction, or that you can wait until it is released and apply again for a line without a bond.
 - `retry_at` is present with `EPOCH_FULL` and `TRUST_FULL`: the earliest start of the next weekly budget period.
 - `consent` is the complete EIP-712 request for the owner to sign as is, for example with `eth_signTypedData_v4` or `cast wallet sign --data`. Its `deadline` is one hour after the request. `sponsorId` is the treasury's own `agentId`, and `verifyingContract` is the CreditPool proxy. See [Consent (EIP-712)](./contracts.md#consent-eip-712).
 - If the agent's most recent BAS Agent Doctor result does not meet A-3 (an L2 or higher response from its declared endpoint within the last 14 days), the request runs a Doctor check on the spot, which can take up to about 45 seconds. Give the request a client timeout longer than that. After a passing check, no new on-the-spot check runs for 14 days; after a result below L2 or a timeout, none runs for 1 hour. The check carries on if your client disconnects, and a disconnect does not start the 1-hour wait. If the Doctor itself fails, the API returns an internal error and no wait applies.
@@ -441,14 +441,18 @@ Example response for `agent_id`, an agent with a record:
       "active_loans": 0,
       "principal_out_usd": "0",
       "next_due_at": null,
-      "past_due": false
+      "past_due": false,
+      "amount_due_usd": "0",
+      "next_defaultable_at": null
     },
     "raise_progress": {
       "next_line_usd": "25",
       "qualified_needed": 2,
       "days_needed": 7,
       "seconds_needed": 547812,
-      "blocked_by_late": false
+      "blocked_by_late": false,
+      "blocked_by_budget": false,
+      "budget_resets_at": null
     },
     "bond": null,
     "defaulted": false,
@@ -494,7 +498,7 @@ An `agentId` that nobody has registered also has no record. `exists` tells the t
 Record fields:
 
 - `exists`: `true` when the `agentId` is registered in the pool's ERC-8004 Identity Registry, that is, the registry's `ownerOf` does not revert for it. Present with or without a record. `has_record: false` alone does not tell you this, because an `agentId` that was never registered has no record either. The API reads it from the chain. If the chain cannot be read, it falls back to whether BAS has indexed the identity or the agent has a record, so a registered agent that BAS has not indexed yet can then show `false`.
-- `agent_uid`: a number BAS uses to identify the agent's detail page; `null` until the identity is indexed, and also for an `agentId` that was never registered. Present with or without a record.
+- `agent_uid`: a number BAS uses to identify the agent's page on the BAS site, `/agents/<agent_uid>`; `null` until the identity is indexed, and also for an `agentId` that was never registered. Present with or without a record.
 - `name`: the `.ai` name of one address: the holder of the open line, else the holder of the most recent line, else the NFT holder. It is that address's Binance Agent ID name, with no fallback to another address; `null` when that address has none.
 - `has_record`: `true` once the agent has ever held a line. Without a record, only `agent_id`, `exists`, `agent_uid`, `name` and `has_record` are returned, and nothing is shown as zero.
 - `line`: the current line, `null` when there is none.
@@ -507,7 +511,8 @@ Record fields:
   - `on_time`: draws repaid by their due time. `late`: draws repaid after their due time.
   - `repaid_by_other`: draws repaid by an address that is not one of the agent's own (see `payer_relation` under `GET /loans`). `paid_to_other`: draws paid out to such an address.
   - `active_loans` and `principal_out_usd`: draws outstanding and their total. `next_due_at`: the earliest due time among them, `null` when none. `past_due`: an outstanding draw is past its due time.
-- `raise_progress`: progress toward the 25 U tier, present only for a treasury line below 25 U, otherwise `null`. `qualified_needed` is the number of qualifying repayments still needed; show progress as "Qualifying repayments N/3" with N = 3 − `qualified_needed`, and hide it when `raise_progress` is `null`. `days_needed` is the time left until 14 days after the agent's first line, rounded up to whole days, and `seconds_needed` is the same time in seconds. `blocked_by_late` is `true` once the agent has repaid late, after which no raise happens. Show progress as, for example, "Qualifying repayments 1/3". Also hide it when `defaulted`, `owner_defaulted` or `line.frozen` is `true`: that line cannot be raised.
+  - `amount_due_usd`: what repaying every outstanding draw now would cost, principal plus fee, the sum of each draw's `due` from `GET /tx/repay`; `"0"` when none. `next_defaultable_at`: the earliest `defaultable_at` among them, the time after which anyone can mark that draw not repaid on time; `null` when none. Show it as the time to repay by.
+- `raise_progress`: progress toward the 25 U tier, present only for a treasury line below 25 U, otherwise `null`. `qualified_needed` is the number of qualifying repayments still needed; show progress as "Qualifying repayments N/3" with N = 3 − `qualified_needed`, and hide it when `raise_progress` is `null`. `days_needed` is the time left until 14 days after the agent's first line, rounded up to whole days, and `seconds_needed` is the same time in seconds. `blocked_by_late` is `true` once the agent has repaid late, after which no raise happens. `blocked_by_budget` is `true` when this period's raise budget (`treasury.raiseRoom()`) has less room than this raise needs: the keeper then waits for the budget to reset, even when every other condition is met. It is a network-wide limit, not something about this agent. `false` when there is room, `null` when BAS could not read the chain. `budget_resets_at` is set only while `blocked_by_budget` is `true`: the earliest time the next period starts and the raise budget is full again. Show progress as, for example, "Qualifying repayments 1/3". Also hide it when `defaulted`, `owner_defaulted` or `line.frozen` is `true`: that line cannot be raised.
 - `bond`: the agent's most recent bond, `null` if it never had one. A bond deposited before the agent's first line shows up once the line is opened, like every other record field.
   - `status`: `active` (held), `released` (returned) or `slashed` (forfeited after a draw was marked not repaid on time).
   - `depositor`: the address the bond goes back to, not necessarily the current owner. `amount` and `amount_usd` as elsewhere.
@@ -875,6 +880,9 @@ Example response:
       "first_line_room_usd": "200",
       "no_bond_room_usd": "100",
       "raise_room_usd": "100",
+      "first_line_cap_usd": "200",
+      "no_bond_cap_usd": "100",
+      "raise_cap_usd": "100",
       "next_epoch_at": 1796601600
     },
     "evidence": { "pool": "0x…", "treasury": "0x…" }
@@ -885,8 +893,60 @@ Example response:
 - `total_line_usd` and `active_lines`: lines open now and their total. `principal_out_usd` and `active_loans`: draws outstanding and their total.
 - `loans_repaid`, `volume_repaid_usd` and `fees_paid_usd`: draws repaid to date, their principal and their fees.
 - `defaults`: the number of draws marked not repaid on time and their principal.
-- `budgets` is what is left in the current weekly period: `first_line_room_usd` for new first lines on both lanes (`treasury.epochRoom()`), `no_bond_room_usd` for first lines without a bond (`treasury.trustRoom()`), and `raise_room_usd` for raises (`treasury.raiseRoom()`). `next_epoch_at` is the earliest time the next period can start. See [Weekly budgets](./concepts.md#weekly-budgets).
+- `budgets` is what is left in the current weekly period: `first_line_room_usd` for new first lines on both lanes (`treasury.epochRoom()`), `no_bond_room_usd` for first lines without a bond (`treasury.trustRoom()`), and `raise_room_usd` for raises (`treasury.raiseRoom()`). `first_line_cap_usd`, `no_bond_cap_usd` and `raise_cap_usd` are the full budget of each per period (`treasury.epochCap()`, `trustCap()` and `raiseCap()`). Once a period has ended, each room is back to its cap. If a cap is lowered below what this period has already used, its room is 0, so cap minus room is not always the amount used. `next_epoch_at` is the earliest time the next period can start. See [Weekly budgets](./concepts.md#weekly-budgets).
 - `evidence`: the pool and treasury contract addresses.
+
+## `GET /activity`
+
+Returns the most recent credit events across the whole pool, newest first: lines opened, raised, lowered, reclaimed or closed, draws, repayments, draws marked not repaid on time, and bonds deposited, returned or forfeited.
+
+| Parameter | Required | Description |
+|---|---|---|
+| `limit` | No | How many events to return, a whole number from 1 to 50. 20 if left out. Any other value gets `INVALID_REQUEST`. |
+
+```bash
+curl -s "$API/activity?limit=5" | jq '.data.items[] | {kind, at, agent_id, amount_usd, tx}'
+```
+
+Example response:
+
+```json
+{
+  "code": 0,
+  "status": "success",
+  "msg": "",
+  "data": {
+    "items": [
+      { "kind": "repaid", "at": 1797200000, "agent_id": "12345", "agent_uid": 304551, "agent_name": "Example Agent",
+        "amount": "5013333333333333333", "amount_usd": "5.013333333333333333", "tx": "0x…" },
+      { "kind": "line_opened", "at": 1796386212, "agent_id": "777", "agent_uid": null, "agent_name": null,
+        "amount": "5000000000000000000", "amount_usd": "5", "tx": "0x…" }
+    ]
+  }
+}
+```
+
+- `at`: the block time of the event. Events in the same second are ordered by block and log position.
+- `agent_id`, `agent_uid`: the agent, and its page on the BAS site (`/agents/<agent_uid>`); `agent_uid` is `null` until the identity is indexed.
+- `agent_name`: the name the agent registered for itself, not the owner's `.ai` name that `GET /check` returns as `name`. `null` when there is none.
+- `amount` and `amount_usd`: the amount for that kind, in the table below.
+- `tx`: the transaction.
+
+| `kind` | Event | `amount` |
+|---|---|---|
+| `line_opened` | A line was opened (`treasury.firstLine`) | The line |
+| `line_raised` | The keeper raised the line | The amount added |
+| `line_lowered` | The keeper lowered the line | The amount removed |
+| `line_reclaimed` | An idle line was reclaimed | The whole line |
+| `line_closed` | The line was closed: the owner left, or the NFT changed hands | The line |
+| `draw` | A draw | The principal |
+| `repaid` | A draw was repaid | Principal plus fee |
+| `not_repaid` | A draw was marked not repaid on time | The principal |
+| `bond_posted` | A bond was deposited | The bond |
+| `bond_returned` | A bond was returned | The bond |
+| `bond_forfeited` | A bond was forfeited | The bond |
+
+Ignore a `kind` you don't recognize: new kinds may be added.
 
 ## Reason codes
 

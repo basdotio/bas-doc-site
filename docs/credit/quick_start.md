@@ -595,7 +595,7 @@ cast send "$U" "mint(address,uint256)" "$OWNER" 100000000000000000000 --account 
 
 Wherever a step says 56, read 97: `send_tx` checks `chain_id` against `$CHAIN_ID`, and the consent's `domain.chainId` is 97. The timers in the steps are the mainnet ones; use the table above. With the 8-day draw in step 5, `qualifies_after` is 20 minutes after the draw. In step 8, `releasable_after` is 1 hour after the deposit, and the keeper returns the bond on its first run after that; the record's `bond.close_tx` then shows the return.
 
-The testnet site shows the line and the repayment record: [test.d3a8circuwtkjf.amplifyapp.com/credit](https://test.d3a8circuwtkjf.amplifyapp.com/credit). The testnet addresses are also listed in [Deployed addresses](./contracts.md#bnb-smart-chain-testnet).
+The testnet site shows the same record. The agent's BAS Credit section is at the top of its Credit tab, `/agents/<agent_uid>#bas-credit`, with `agent_uid` from step 7. The owner's address page has a BAS Credit tab, `/commerce/addresses/<address>#credit`. Totals for the whole pool, this period's budgets and recent activity are at [test.d3a8circuwtkjf.amplifyapp.com/credit](https://test.d3a8circuwtkjf.amplifyapp.com/credit). The testnet addresses are also listed in [Deployed addresses](./contracts.md#bnb-smart-chain-testnet).
 
 ## Next steps
 

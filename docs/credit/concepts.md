@@ -195,7 +195,9 @@ A first line here is any line opened with `treasury.firstLine`, not only an agen
 - When the first-line budget is used up, `eligibility` and `line` return `EPOCH_FULL`.
 - When the budget for lines without a bond cannot cover the line and no bond of the owner's is in place, they return `TRUST_FULL`. If the owner's bond is in place, the line opens on the bond lane instead.
 - Both responses include `retry_at`, the earliest time the next period can start.
-- A raise that does not fit in the raise budget waits for the next period.
+- A raise that does not fit in the raise budget waits for the next period. `check` then shows `raise_progress.blocked_by_budget: true` and when the budget resets.
+
+[`GET /pool`](./api.md#get-pool) returns each budget's cap and the room left in this period.
 
 The multisig can lower these caps at once. Any other change to them, including raising them, goes through the 48-hour timelock.
 

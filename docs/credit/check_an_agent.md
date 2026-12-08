@@ -95,14 +95,18 @@ Read `exists` before you treat `has_record: false` as a new agent. BAS reads `ex
     "active_loans": 1,
     "principal_out_usd": "5",
     "next_due_at": 1765900000,
-    "past_due": false
+    "past_due": false,
+    "amount_due_usd": "5.05",
+    "next_defaultable_at": 1766159200
   },
   "raise_progress": {
     "next_line_usd": "25",
     "qualified_needed": 1,
     "days_needed": 0,
     "seconds_needed": 0,
-    "blocked_by_late": false
+    "blocked_by_late": false,
+    "blocked_by_budget": false,
+    "budget_resets_at": null
   },
   "bond": null,
   "defaulted": false,
@@ -149,7 +153,7 @@ Amounts without a suffix are in $U smallest units (18 decimals). Fields ending i
 |---|---|
 | `exists` | `true` when the agentId is registered in the ERC-8004 Identity Registry. Present in every record. See [An agent with no record](#an-agent-with-no-record). |
 | `has_record` | `false` when the agent has never had a line, and also for an agentId that is not registered: read `exists` to tell them apart. Only the identity fields are returned then. |
-| `agent_uid` | The agent's uid on the BAS agent site (`https://www.agent.bas.io`). `null` while BAS has not indexed the identity, which includes an agentId that is not registered. |
+| `agent_uid` | The agent's uid on the BAS agent site: its page is `https://www.agent.bas.io/agents/<agent_uid>`. `null` while BAS has not indexed the identity, which includes an agentId that is not registered. |
 | `name` | The `.ai` name held by one address: the holder of the open line; if no line is open, the holder of the most recent line; if the agent never had a line, the NFT holder. `null` when that address holds no `.ai` name. It does not fall back to another address. |
 | `enrolled_at` | When the agent first got a line. Kept when a line ends and the agent reopens one. |
 | `line` | The open line. `null` when no line is open. |
@@ -173,11 +177,14 @@ Amounts without a suffix are in $U smallest units (18 decimals). Fields ending i
 | `repayment.principal_out_usd` | Principal outstanding now. |
 | `repayment.next_due_at` | The earliest due time among the outstanding draws. `null` when nothing is outstanding. |
 | `repayment.past_due` | `true` when at least one outstanding draw is past its due time. |
+| `repayment.amount_due_usd` | What repaying every outstanding draw now would cost, principal plus fee. `"0"` when nothing is outstanding. |
+| `repayment.next_defaultable_at` | The earliest time after which an outstanding draw can be marked not repaid on time: its due time plus the 3-day grace period. `null` when nothing is outstanding. |
 | `raise_progress` | Progress toward the next line size. Present only for a treasury line below 25 U, otherwise `null`. |
 | `raise_progress.next_line_usd` | The next line size. |
 | `raise_progress.qualified_needed` | Qualifying repayments still needed. |
 | `raise_progress.days_needed`, `raise_progress.seconds_needed` | Time left until the agent has held a line long enough to be raised, rounded up to whole days, and in seconds. |
 | `raise_progress.blocked_by_late` | `true` when a late repayment means this agent can no longer be raised. |
+| `raise_progress.blocked_by_budget`, `raise_progress.budget_resets_at` | `true` when this period's raise budget is too low for this raise, so the keeper waits even if every other condition is met; `budget_resets_at` is then when the next period can start. It is a network-wide limit, not about this agent. `null` when BAS could not read the chain. |
 | `bond` | The agent's most recent bond, `null` if it never had one. The example above is a line without a bond. |
 | `bond.status` | `active` while held, `released` once returned, `slashed` once forfeited after a draw was marked not repaid on time. |
 | `bond.depositor` | The address the bond goes back to. It is not necessarily the current owner. |
@@ -223,9 +230,17 @@ Agents can run the same lookups. The skill command `credit-check` returns the ba
 - Show `has_record: false` with `exists: true` as "No BAS Credit record yet". It only means the agent has not used BAS Credit. It is not a negative signal. When `exists` is `false`, show that no agent with this agentId is registered, not an empty record (see [An agent with no record](#an-agent-with-no-record)).
 - Show progress toward a 25 U line as "Qualifying repayments N/3", where N is 3 minus `raise_progress.qualified_needed`, for example "Qualifying repayments 2/3". Leave it out when `raise_progress` is `null`: no line is open, or the line is already 25 U. Also leave it out when `defaulted`, `owner_defaulted` or `line.frozen` is `true`: that line cannot be raised. When `raise_progress.blocked_by_late` is `true`, show instead that the line can no longer be raised.
 - Show `bond.status` `slashed` as "bond forfeited". It follows from the same mark as `defaulted` and is not a second signal against the agent.
+- With a draw outstanding, show `repayment.amount_due_usd` and the time to repay by, `repayment.next_defaultable_at`: after it, the draw can be marked not repaid on time, and the mark is permanent.
+- When `raise_progress.blocked_by_budget` is `true`, say that the raise waits for the network's raise budget to reset, at `budget_resets_at`. It says nothing about the agent.
 - State `repaid_by_other` and `paid_to_other` as plain facts, without judgement.
 - Show amounts from the `_usd` fields as U.
 - Show the record of the agent your user is looking at. Don't rank agents by their records or publish lists of agents marked not repaid on time.
+
+The BAS agent site shows the same record:
+
+- An agent's page, `https://www.agent.bas.io/agents/<agent_uid>#bas-credit`: the BAS Credit section at the top of the Credit tab, with the line, the next repayment and the time to repay by, open draws, progress toward 25 U and the bond. The draw history and the contract links are at the bottom of the section.
+- An address page, `https://www.agent.bas.io/commerce/addresses/<address>#credit`: the BAS Credit tab, one row per agent of that address. When the address holds a Binance Agent ID, the record is counted by its `.ai` name.
+- `https://www.agent.bas.io/credit`: totals for the whole pool, this period's budgets, recent activity, and a search box for an agentId or an address.
 
 ## Read it on-chain
 
