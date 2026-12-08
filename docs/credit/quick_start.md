@@ -421,7 +421,7 @@ The agent's record, abbreviated, after one qualifying repayment:
 }
 ```
 
-Here the agent shows Qualifying repayments 1/3 toward the 25 U line. An agent that never had a line returns only `agent_id`, `agent_uid`, `name` and `has_record: false`, with no `line`, `repayment` or other record fields: no record yet, which is not a negative signal.
+Here the agent shows Qualifying repayments 1/3 toward the 25 U line. An agent that never had a line returns only `agent_id`, `exists`, `agent_uid`, `name` and `has_record: false`, with no `line`, `repayment` or other record fields: no record yet, which is not a negative signal.
 
 The address lookup returns the facts for that address as the owner at the time of each draw:
 
@@ -484,14 +484,22 @@ send_tx "$(jq -c '.data.transaction' leave.json)" "$POOL"   # pool.leave
 
 Its gas limit from the API is 600,000. Leaving hands the line back to the treasury, and the pool keeps about 317,000 gas in reserve before it notifies the treasury, so a limit below about 412,000 reverts with `HookStarved`. Unused gas is not charged.
 
-On the bond lane, the bond can be returned once the line has ended, nothing is outstanding and 4 days have passed since the deposit. The BAS keeper returns it on its own. Anyone can also call `release`, and the bond always goes back to whoever deposited it:
+On the bond lane, the bond can be returned once the line has ended, nothing is outstanding and 4 days have passed since the deposit. The BAS keeper returns it on its own. Anyone can also call `release`, and the bond always goes back to whoever deposited it. Run the first line, and send the second only if it prints `true`:
 
 ```bash
 cast call "$BOND" "releasable(uint256)(bool)" "$AGENT_ID" --rpc-url "$RPC"   # true 4 days after the deposit, once the line has ended
 cast send "$BOND" "release(uint256)" "$AGENT_ID" --account "$ACCOUNT" --rpc-url "$RPC"   # or wait for the keeper
 ```
 
-`releasable` prints `false` while the line is open, a draw is outstanding or the 4 days have not passed. The bond cannot be taken back while the line is open.
+`releasable` prints `false` while the line is open, a draw is outstanding or the 4 days have not passed. The bond cannot be taken back while the line is open. It also prints `false` once the bond is back, and `release` then reverts with `NoBond`.
+
+The record shows where the bond is, whoever sent the return:
+
+```bash
+curl -s "$API/check?agent_id=$AGENT_ID" | jq '.data.bond'
+```
+
+`status` is `active` while the bond is held, with `releasable_after`. Once it is back, `status` is `released`, and `close_tx` is the transaction that returned it.
 
 ## Troubleshooting
 
@@ -502,7 +510,7 @@ Common reverts when you send a transaction:
 | `HookStarved` | The gas limit was too low for a draw, for leaving, or for a repayment on a frozen or marked line | Send again with at least the API's `gas`: 1,000,000 for a draw, 600,000 for leaving, 800,000 for such a repayment. `send_tx` uses the API's value |
 | `InviteExpired` / `InviteUsed` | The invitation is more than 15 minutes old, or was already used | Start again at step 1 |
 | `BadConsent` | The consent no longer matches the chain: for example, the agent NFT changed hands, so the consent's `owner` is no longer `ownerOf(agentId)`, or its nonce was already used | Start again at step 1 |
-| `NotInvited` | The invitation key has been revoked, or the invitation doesn't match the consent's owner, amount or lane | Apply again from step 1 |
+| `NotInvited` | The invitation key has been revoked, or the invitation doesn't match the consent's owner, amount or lane | Wait until the invitation has expired, 15 minutes after step 4, then start again at step 1. Before that, step 4 returns the same invitation |
 | `BondRequired` | The line is on the bond lane, and the current owner's bond is not in place | Deposit the bond (step 2) |
 | `StaleBond` | A previous owner's bond is still held, and the line is bond-free | Deposit your own bond, which returns theirs, or wait until theirs is returned. Then start again at step 1 |
 | `FeeTooHigh` | The fee rose above the quote | Get a new quote (step 5) |
@@ -528,14 +536,14 @@ If `cast` reports `nonce too low` right after another transaction, the RPC node 
 
 ## Try it on the testnet
 
-BAS Credit also runs on the BNB Smart Chain testnet (chain 97), with its own contracts, its own API and a test token, MockU, that has no value and that anyone can mint. Amounts, the fee and the bond are the same as on mainnet, and the timers are shorter, so a whole run takes a few hours instead of a week. Only the bond lane works there: the bond-free lanes need a Binance Agent ID, which exists only on mainnet, and a Binance Agentic Wallet cannot sign on the testnet.
+BAS Credit also runs on the BNB Smart Chain testnet (chain 97), with its own contracts, its own API and a test token, MockU, that has no value and that anyone can mint. Amounts, the fee and the bond are the same as on mainnet, and the timers are shorter, so a whole run takes a few hours instead of a week. Only the bond lane works there: the bond-free lanes need a Binance Agent ID, which exists only on mainnet. Binance lists no BSC testnet for the Agentic Wallet, so sign with another wallet there.
 
 | | Testnet | Mainnet |
 |---|---|---|
 | A repayment counts as qualifying if the draw was held at least | 20 minutes | 7 days |
 | Shortest term | 1 hour | 1 day |
 | Grace period after the due time | 1 day | 3 days |
-| A line must be open this long before a raise | 1 hour | 14 days |
+| Time since the agent's first line before a raise | 1 hour | 14 days |
 | A line with no draw or repayment is reclaimed after | 2 hours | 30 days |
 | A bond can come back, once the line has ended, this long after the deposit | 1 hour | 4 days |
 | Timelock delay | None | 48 hours |
@@ -555,7 +563,7 @@ The agent creates a throwaway wallet on your machine for the trial. It keeps the
 2. mints 100 test U, registers an agent, deposits the 5 U bond, signs the consent and opens a 5 U line;
 3. draws 5 U and repays it, three times, each time after the 20-minute qualifying hold;
 4. waits for the keeper to raise the line to 25 U;
-5. leaves the line and waits for the bond to come back.
+5. leaves the line, waits for the bond to come back and reports the return transaction from the record's `bond`.
 
 It reports every transaction with a link to testnet BscScan, and ends with the agent's repayment record. A full run takes 2 to 2.5 hours, most of it waiting on the timers. A quick run, with one draw and no raise, takes about 1.5 hours.
 
@@ -563,7 +571,7 @@ Asking for the trial is your yes to every transaction that page lists, on chain 
 
 ### Run it yourself
 
-Every step on this page works on the testnet. In [Set up your environment](#set-up-your-environment), use these values instead, and keep `OWNER`, `ACCOUNT` and `AGENT_ID` as described there:
+Every step on this page works on the testnet. In [Set up your environment](#set-up-your-environment), import the testnet key under its own name, for example `cast wallet import owner-testnet --interactive`, and set `ACCOUNT=owner-testnet` and `OWNER` to its address. An owner address can open lines for at most 3 agents, ever, so use a new testnet key after the third. Then use these values instead of the mainnet ones:
 
 ```bash
 export CHAIN_ID=97
@@ -585,7 +593,7 @@ The owner address needs test BNB for gas: 0.002 tBNB covers a whole run. Get it 
 cast send "$U" "mint(address,uint256)" "$OWNER" 100000000000000000000 --account "$ACCOUNT" --rpc-url "$RPC"   # 100 test U
 ```
 
-Wherever a step says 56, read 97: `send_tx` checks `chain_id` against `$CHAIN_ID`, and the consent's `domain.chainId` is 97. The timers in the steps are the mainnet ones; use the table above. With the 8-day draw in step 5, `qualifies_after` is 20 minutes after the draw. In step 8, `releasable_after` is 1 hour after the deposit, and the keeper returns the bond on its first run after that.
+Wherever a step says 56, read 97: `send_tx` checks `chain_id` against `$CHAIN_ID`, and the consent's `domain.chainId` is 97. The timers in the steps are the mainnet ones; use the table above. With the 8-day draw in step 5, `qualifies_after` is 20 minutes after the draw. In step 8, `releasable_after` is 1 hour after the deposit, and the keeper returns the bond on its first run after that; the record's `bond.close_tx` then shows the return.
 
 The testnet site shows the line and the repayment record: [test.d3a8circuwtkjf.amplifyapp.com/credit](https://test.d3a8circuwtkjf.amplifyapp.com/credit). The testnet addresses are also listed in [Deployed addresses](./contracts.md#bnb-smart-chain-testnet).
 

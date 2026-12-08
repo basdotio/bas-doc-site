@@ -287,6 +287,7 @@ The request body is JSON, at most 16 KB.
 
 ```bash
 jq '.data.consent' eligibility.json > consent.json
+jq . consent.json   # read it before you sign: BAS Credit, chain 56, the pool; owner is your address
 SIG=$(cast wallet sign --data --from-file consent.json --account "$ACCOUNT")
 jq -n --arg id "$AGENT_ID" --arg sig "$SIG" --slurpfile c consent.json \
   '{agent_id: $id, consent: $c[0], consent_sig: $sig}' > line-request.json
@@ -401,7 +402,7 @@ Pass exactly one of the three parameters.
 ```bash
 curl -s "$API/check?agent_id=$AGENT_ID" | jq '.data | del(.score_onchain)'
 curl -s "$API/check?address=$OWNER" | jq '.data.wallet'
-curl -s "$API/check?name=example.ai" | jq '.data.agents[] | {agent_id, has_record, defaulted}'
+curl -s "$API/check?name=example.ai" | jq '.data.agents[] | {agent_id, exists, has_record, defaulted}'
 ```
 
 Example response for `agent_id`, an agent with a record:
@@ -449,6 +450,7 @@ Example response for `agent_id`, an agent with a record:
       "seconds_needed": 547812,
       "blocked_by_late": false
     },
+    "bond": null,
     "defaulted": false,
     "owner_defaulted": false,
     "enrolled_at": 1796386212,
@@ -458,6 +460,12 @@ Example response for `agent_id`, an agent with a record:
 ```
 
 The record also carries `score_onchain`. It is used internally as one of the raise conditions; do not display it.
+
+On the bond lane, `bond` shows the deposit. While it is held:
+
+```json
+"bond": { "status": "active", "depositor": "0x…", "amount": "5000000000000000000", "amount_usd": "5", "bonded_at": 1796386000, "deposit_tx": "0x…", "releasable_after": 1796731600, "closed_at": null, "close_tx": null }
+```
 
 An agent without a record returns only `agent_id`, `exists`, `agent_uid`, `name` and `has_record`. None of the other record fields is present:
 
@@ -499,7 +507,13 @@ Record fields:
   - `on_time`: draws repaid by their due time. `late`: draws repaid after their due time.
   - `repaid_by_other`: draws repaid by an address that is not one of the agent's own (see `payer_relation` under `GET /loans`). `paid_to_other`: draws paid out to such an address.
   - `active_loans` and `principal_out_usd`: draws outstanding and their total. `next_due_at`: the earliest due time among them, `null` when none. `past_due`: an outstanding draw is past its due time.
-- `raise_progress`: progress toward the 25 U tier, present only for a treasury line below 25 U, otherwise `null`. `qualified_needed` is the number of qualifying repayments still needed; show progress as "Qualifying repayments N/3" with N = 3 − `qualified_needed`, and hide it when `raise_progress` is `null`. `days_needed` is the time left until 14 days after the agent's first line, rounded up to whole days, and `seconds_needed` is the same time in seconds. `blocked_by_late` is `true` once the agent has repaid late, after which no raise happens. Show progress as, for example, "Qualifying repayments 1/3".
+- `raise_progress`: progress toward the 25 U tier, present only for a treasury line below 25 U, otherwise `null`. `qualified_needed` is the number of qualifying repayments still needed; show progress as "Qualifying repayments N/3" with N = 3 − `qualified_needed`, and hide it when `raise_progress` is `null`. `days_needed` is the time left until 14 days after the agent's first line, rounded up to whole days, and `seconds_needed` is the same time in seconds. `blocked_by_late` is `true` once the agent has repaid late, after which no raise happens. Show progress as, for example, "Qualifying repayments 1/3". Also hide it when `defaulted`, `owner_defaulted` or `line.frozen` is `true`: that line cannot be raised.
+- `bond`: the agent's most recent bond, `null` if it never had one. A bond deposited before the agent's first line shows up once the line is opened, like every other record field.
+  - `status`: `active` (held), `released` (returned) or `slashed` (forfeited after a draw was marked not repaid on time).
+  - `depositor`: the address the bond goes back to, not necessarily the current owner. `amount` and `amount_usd` as elsewhere.
+  - `bonded_at` and `deposit_tx`: the deposit.
+  - `releasable_after`: only while `active`, the earliest time it can come back, which is the deposit time plus 4 days (`bond.unusedReleaseAt`). After that, the keeper returns it once the line has ended and nothing is outstanding. `null` when BAS cannot confirm it on chain.
+  - `closed_at` and `close_tx`: the return or the forfeit, `null` while `active`. Returns are usually sent by the keeper.
 - `defaulted`: `true` when a draw of this agent was marked not repaid on time. It is permanent, and then `default` is present: `{"at": …, "amount": "…", "amount_usd": "…", "tx": "0x…"}` for the most recent marked draw, where `at` is the block time of the pool's `Defaulted` event, `tx` is that transaction and `amount` is the draw's principal. `at` is `null` until the indexer has recorded that block time. With `defaulted: false` there is no `default` key.
 - `owner_defaulted`: whether the address the record belongs to (the line owner, else the previous line owner, else the NFT holder) has a draw marked not repaid on time.
 - `enrolled_at`: when the agent first got a line. It is never reset.
@@ -674,6 +688,8 @@ Returns the amount due on a draw and the two transactions that repay it. Repayme
 LOAN_ID=$(curl -s "$API/loans?agent_id=$AGENT_ID&status=active" | jq -r '.data.items | sort_by(.due_at) | .[0].loan_id')
 curl -s "$API/tx/repay?loan_id=$LOAN_ID" > repay.json
 jq '{code, reason: .data.reason} + (.data | {due_usd, past_due, in_grace, markable, qualifies_after})' repay.json
+cast decode-calldata "approve(address,uint256)" "$(jq -r '.data.transactions[0].data' repay.json)"
+jq -r '.data.due' repay.json   # the decoded approval must name $POOL and this amount; otherwise stop
 send_tx "$(jq -c '.data.transactions[0]' repay.json)" "$U"      # approve exactly the amount due
 send_tx "$(jq -c '.data.transactions[1]' repay.json)" "$POOL"   # pool.repay
 ```
@@ -904,7 +920,7 @@ Example response:
 | `LOAN_SIZE_OUT_OF_RANGE` | `amount` is a valid whole number outside 5 to 25 U. | `fix_request` | Change the amount. |
 | `TERM_OUT_OF_RANGE` | `term_days` is a whole number from 31 to 3650. | `fix_request` | Change the term to 1 to 30 days. |
 | `INSUFFICIENT_CAPACITY` | `amount` is more than the line has available. | `fix_request` | Lower the amount, or repay an outstanding draw first. |
-| `INSUFFICIENT_LIQUIDITY` | The pool does not have enough cash for this draw right now. | `retry_later` | Try again later. |
+| `INSUFFICIENT_LIQUIDITY` | The pool does not have enough cash for this draw right now, or the draw would push the pool over its utilization cap. | `retry_later` | Try again later. |
 | `LOAN_NOT_FOUND` | No draw has this `loan_id`. | `not_available` | Check the ID with `GET /loans`. |
 | `LOAN_NOT_ACTIVE` | The draw is already repaid or marked not repaid on time. | `not_available` | Nothing to repay. |
 | `DELEGATE_IS_OWNER` | `GET /tx/delegate`: `delegate` is the owner itself, which can already act for the agent. | `fix_request` | Pass another address, or the zero address to remove the delegate. |

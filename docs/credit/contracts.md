@@ -103,7 +103,7 @@ function getParams() external view returns (Params memory);
   - It needs a gas limit of at least about 875,000; send 1,000,000. Emits `Borrowed`.
 - `repay` repays one draw in full: principal plus the whole fee, even when repaid early. Anyone can call it, also while the pool is paused and after the due time, until the draw is marked. The caller must first approve the pool for the amount due, and the pool takes the $U from the caller. `expectedAgentId` and `maxDue` make sure the payer repays the draw it meant to (`WrongLoan`) and no more than it expected (`DueTooHigh`). A repayment counts as a qualifying repayment when the time held, capped at the term, is at least the draw's `minScoreTerm`. Emits `Repaid`.
 - `leave` ends the agent's line. The owner or the delegate can call it, only when no draw is outstanding (`LoanOpen` otherwise), also while paused. The whole line goes back to the sponsor. The agent's record and first-line date stay.
-- `setDelegate` sets the one address that can draw and leave for the agent. Only the current NFT owner can call it (`NotOwnerOf` otherwise). A new call replaces the previous delegate; the zero address removes it. A delegate cannot sign the consent, and it stops acting for the agent as soon as the NFT changes hands.
+- `setDelegate` sets the one address that can draw and leave for the agent. Only the current NFT owner can call it (`NotOwnerOf` otherwise). A new call replaces the previous delegate; the zero address removes it. A delegate cannot sign the consent, and it stops acting for the agent as soon as the NFT changes hands, unless the NFT returns to the owner who set it: after buying an agent back, set a new delegate or the zero address.
 - `markDefault` marks a draw not repaid on time. Anyone can call it once the grace period is over (`block.timestamp > defaultableAt`), not while the pool is paused (`Paused`). Before that it reverts with `LoanNotDue`, and on a draw already repaid or marked with `LoanNotActive`. When a repayment and a mark land in the same block, whichever is first wins and the other reverts with `LoanNotActive`. The mark is permanent:
   - the agent is marked (`defaulted`) and can never draw or get a line again;
   - `ownerDefaults` goes up by one for the owner at the time of the draw, which stops every agent of that address from drawing;
@@ -574,9 +574,9 @@ Calls that notify the treasury, such as `borrow`, `leave` and a repayment on a f
 | Error | Meaning |
 |---|---|
 | `AlreadyLined` | The agent already has a treasury line. |
-| `InviteExpired` | The 15 minutes have passed. Call `POST /line` again. |
+| `InviteExpired` | The 15 minutes have passed. Start again from `GET /eligibility` (step 1 of the quick start). |
 | `InviteUsed` | The invite has already opened a line. |
-| `NotInvited` | The invite does not recover to an allowed key: the invite key has been revoked, or the invite does not match the consent's `owner`, the amount or the lane it was signed for. Apply again with `POST /line`. |
+| `NotInvited` | The invite does not recover to an allowed key: the invite key has been revoked, or the invite does not match the consent's `owner`, the amount or the lane it was signed for. Wait until the invite has expired, 15 minutes after `POST /line`, then start again from `GET /eligibility`. |
 | `BadAmount` | The amount is not an allowed tier for this lane. |
 | `BondRequired` | Bond lane, but the consenting owner's own bond is not in place. |
 | `StaleBond` | No-bond lane, but another wallet's bond is on the agent. Wait until it is released, or deposit your own bond. |
@@ -627,5 +627,5 @@ The contracts are MIT-licensed, and the repository is public at launch: [github.
 
 - [`abi/`](https://github.com/basdotio/bas-credit-contracts/tree/abi-v1/abi) holds the ABIs of the four contracts, frozen at the tag `abi-v1`.
 - Parts of the code come from the open-source credit pool we ported, with the changes BAS Credit needs. The [`NOTICE`](https://github.com/basdotio/bas-credit-contracts/blob/main/NOTICE) file describes the code's origin.
-- [`LICENSE`](https://github.com/basdotio/bas-credit-contracts/blob/main/LICENSE). Every source file carries `SPDX-License-Identifier: MIT`.
+- [`LICENSE`](https://github.com/basdotio/bas-credit-contracts/blob/main/LICENSE). Every Solidity source file carries `SPDX-License-Identifier: MIT`.
 - The contracts compile with Solidity 0.8.26 and OpenZeppelin Contracts and Contracts Upgradeable 5.4.0.

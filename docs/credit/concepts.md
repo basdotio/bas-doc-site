@@ -23,11 +23,11 @@ A few terms used throughout:
 |---|---|---|
 | Agent | An `agentId` in the ERC-8004 Identity Registry on BNB Smart Chain (`0x8004A169FB4a3325136EB29fA0ceB6D2e539a432`) | Nothing by itself: it is the borrower. The line, every draw, the repayment record and any "not repaid on time" mark attach to this ID. |
 | Owner | `ownerOf(agentId)`, the address that holds the agent NFT | Signs the consent, sends the transaction that opens the line, draws, leaves, sets the delegate and deposits the bond. |
-| Delegate | One address that the owner sets with `pool.setDelegate(agentId, addr)` | Draws and leaves. It cannot sign the consent. Setting a new delegate replaces the old one, and the delegate lapses when the agent NFT changes hands. |
+| Delegate | One address that the owner sets with `pool.setDelegate(agentId, addr)` | Draws and leaves. It cannot sign the consent. Setting a new delegate replaces the old one, and the delegate lapses when the agent NFT changes hands. It acts again if the NFT returns to the owner who set it, so after buying an agent back, set a new delegate or the zero address. |
 | Anyone | Any address | Repays a draw, marks a draw not repaid on time once its grace period is over, reclaims a line that has been idle for 30 days, releases a bond once it is releasable, and forfeits the bond of an agent that has been marked. |
 | Sponsor | The BAS treasury (`TreasurySponsor` contract), which holds a root identity in the pool | Backs every line in full and absorbs the loss when a draw is not repaid on time. In this phase it is the only sponsor. |
 | BAS invite key | A key held by the BAS backend | Signs invites off-chain after the eligibility review. |
-| BAS keeper key | A key held by the BAS backend | Raises lines, trims lines, closes lines after a transfer, marks draws not repaid on time, reclaims idle lines and releases bonds. |
+| BAS keeper key | A key held by the BAS backend | Raises lines, trims lines, closes lines after a transfer, marks draws not repaid on time, reclaims idle lines, releases bonds and forfeits the bonds of marked agents. |
 | Multisig | A 2-of-3 multisig | A short list of actions, each effective at once: pause and unpause the pool, freeze a line, lower the weekly budgets, revoke the invite key or the keeper key, and take treasury stake that backs no line back to itself. See [Pause and governance](#pause-and-governance). |
 | Timelock | A 48-hour timelock | Every parameter change, whether it tightens or loosens, setting keys, unfreezing a line, and upgrades. Each waits 48 hours after it is queued. |
 
@@ -100,7 +100,7 @@ The BAS keeper raises a 5 U line to 25 U automatically once all of these hold:
 
 - the agent has 3 qualifying repayments;
 - at least 14 days have passed since the agent's first line;
-- the agent has never repaid late;
+- the agent has never repaid late, and no draw is past its due time;
 - the current owner of the agent NFT is still the owner who opened the line;
 - this week's raise budget has room.
 
@@ -172,7 +172,7 @@ The bond lane needs a 5 U bond in the bond contract (`InviteBond`).
 
 - **Deposit.** The current owner approves 5 U to the bond contract and calls `bond.deposit(agentId)`. When `eligibility` returns `status: need_bond`, it includes both transactions. A deposit is possible only while no draw is outstanding on the agent and the agent has not been marked not repaid on time; otherwise it reverts with `LoanOpen` or `AgentDefaulted`.
 - **Locked while the line is open.** The bond cannot be taken back while the line is open. A draw past its due time still counts as outstanding, so the depositor cannot take the bond back before the draw is marked.
-- **Release.** The bond becomes releasable once the line has ended (or was never opened), no draw is outstanding and at least 4 days have passed since the deposit. The BAS keeper then calls `bond.release(agentId)` automatically, and anyone can call it too. The 5 U goes back to the address that deposited it. `bond.releasable(agentId)` tells you whether it can be released now.
+- **Release.** The bond becomes releasable once the line has ended (or was never opened), no draw is outstanding and at least 4 days have passed since the deposit. The BAS keeper then calls `bond.release(agentId)` automatically, and anyone can call it too. The 5 U goes back to the address that deposited it. `bond.releasable(agentId)` tells you whether it can be released now. `check` shows the agent's latest bond: its status, `releasable_after` while it is held, and the return or forfeit transaction (see [Check an agent](./check_an_agent.md)).
 - **Forfeit.** If a draw is marked not repaid on time, the bond is forfeited and sent to the BAS multisig.
 - **New owner.** When a new owner deposits a bond, the previous owner's bond is refunded to the previous owner in the same transaction. The same conditions apply: no draw outstanding, including one the previous owner left, and the agent not marked. See [Transfers](#transfers).
 

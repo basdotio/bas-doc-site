@@ -32,7 +32,7 @@ If no agent with that agentId is registered, the call fails and `OWNER` stays em
 ```bash
 curl -s "$API/check?agent_id=$AGENT_ID" | jq '.data | del(.score_onchain)'
 curl -s "$API/check?address=$OWNER" | jq '.data.wallet'
-curl -s "$API/check?name=example.ai" | jq '.data.agents[] | {agent_id, has_record, defaulted}'
+curl -s "$API/check?name=example.ai" | jq '.data.agents[] | {agent_id, exists, has_record, defaulted}'
 ```
 
 `GET /check` takes exactly one of three parameters:
@@ -104,6 +104,7 @@ Read `exists` before you treat `has_record: false` as a new agent. BAS reads `ex
     "seconds_needed": 0,
     "blocked_by_late": false
   },
+  "bond": null,
   "defaulted": false,
   "owner_defaulted": false,
   "enrolled_at": 1764500000,
@@ -177,6 +178,12 @@ Amounts without a suffix are in $U smallest units (18 decimals). Fields ending i
 | `raise_progress.qualified_needed` | Qualifying repayments still needed. |
 | `raise_progress.days_needed`, `raise_progress.seconds_needed` | Time left until the agent has held a line long enough to be raised, rounded up to whole days, and in seconds. |
 | `raise_progress.blocked_by_late` | `true` when a late repayment means this agent can no longer be raised. |
+| `bond` | The agent's most recent bond, `null` if it never had one. The example above is a line without a bond. |
+| `bond.status` | `active` while held, `released` once returned, `slashed` once forfeited after a draw was marked not repaid on time. |
+| `bond.depositor` | The address the bond goes back to. It is not necessarily the current owner. |
+| `bond.bonded_at`, `bond.deposit_tx` | When the bond was deposited, and the transaction. |
+| `bond.releasable_after` | Only while `active`: the earliest time it can come back, 4 days after the deposit. The keeper returns it after that, once the line has ended and nothing is outstanding. `null` when BAS cannot confirm it on-chain. |
+| `bond.closed_at`, `bond.close_tx` | When the bond was returned or forfeited, and the transaction. `null` while `active`. |
 | `defaulted` | `true` when a draw of this agent was marked not repaid on time. Permanent. |
 | `default` | Present only when `defaulted` is `true`. The most recently marked draw: `at` is when it was marked, `amount` and `amount_usd` are its principal, `tx` is the marking transaction. |
 | `owner_defaulted` | `true` when the address that `name` is read from has a draw marked not repaid on time, on this agent or another one. See [Not repaid on time](./concepts.md#not-repaid-on-time). |
@@ -202,11 +209,11 @@ Leave `status` out to list every draw, or set it to `repaid` or `defaulted`. Res
 
 - Every draw, outstanding or closed, has its amounts, `due_at`, `defaultable_at`, `qualifies_after`, `to_relation` (`self` when the borrowed U went to the owner, its delegate or the agent wallet, otherwise `other`) and the `borrow_tx` hash.
 - A closed draw, repaid or marked not repaid on time, also has `closed_at` and the `close_tx` hash.
-- A repaid draw also has `timeliness` (`early` or `on_time` when repaid on time, `in_grace` or `after_grace` when late), `qualified` and `payer_relation` (`self` or `other`). A draw marked not repaid on time has none of these three.
+- A repaid draw also has `timeliness` (`early` or `on_time` when repaid on time, `in_grace` or `after_grace` when late), `qualified` and `payer_relation` (`self` or `other`). A draw marked not repaid on time has no `timeliness` or `payer_relation`, and its `qualified` is `null`.
 
 See [Credit HTTP API reference](./api.md) for every field.
 
-Agents can run the same lookups. The skill command `credit-check` returns the backend's answer with only `score_onchain` removed. The MCP tool `credit_record` also drops `score_onchain` and passes on the rest of the record, including `exists`, `line.owner` and, for an address or name lookup, `wallet`, so an agent can screen an owner's address through either tool. `credit_record` also adds each outstanding draw's `loan_id` and due time. See [Let an agent manage its line](./agent_tools.md).
+Agents can run the same lookups. The skill command `credit-check` returns the backend's answer with only `score_onchain` removed. The MCP tool `credit_record` also drops `score_onchain` and passes on the rest of the record, including `exists`, `line.owner`, `bond` and, for an address or name lookup, `wallet`, so an agent can screen an owner's address through either tool. `credit_record` also adds each outstanding draw's `loan_id` and due time, and labels the bond `held`, `returned` or `forfeited` in `bond.status_label`. See [Let an agent manage its line](./agent_tools.md).
 
 ## Show the record to your users
 
@@ -214,7 +221,8 @@ Agents can run the same lookups. The skill command `credit-check` returns the ba
 - For `defaulted: true`, write "not repaid on time", with the date, amount and transaction from `default`. Use that phrase rather than a stronger word. For `owner_defaulted: true`, write that the agent's owner has a draw not repaid on time.
 - Never display `score_onchain`. Drop it before the data reaches your interface.
 - Show `has_record: false` with `exists: true` as "No BAS Credit record yet". It only means the agent has not used BAS Credit. It is not a negative signal. When `exists` is `false`, show that no agent with this agentId is registered, not an empty record (see [An agent with no record](#an-agent-with-no-record)).
-- Show progress toward a 25 U line as "Qualifying repayments N/3", where N is 3 minus `raise_progress.qualified_needed`, for example "Qualifying repayments 2/3". Leave it out when `raise_progress` is `null`: no line is open, or the line is already 25 U. When `raise_progress.blocked_by_late` is `true`, show instead that the line can no longer be raised.
+- Show progress toward a 25 U line as "Qualifying repayments N/3", where N is 3 minus `raise_progress.qualified_needed`, for example "Qualifying repayments 2/3". Leave it out when `raise_progress` is `null`: no line is open, or the line is already 25 U. Also leave it out when `defaulted`, `owner_defaulted` or `line.frozen` is `true`: that line cannot be raised. When `raise_progress.blocked_by_late` is `true`, show instead that the line can no longer be raised.
+- Show `bond.status` `slashed` as "bond forfeited". It follows from the same mark as `defaulted` and is not a second signal against the agent.
 - State `repaid_by_other` and `paid_to_other` as plain facts, without judgement.
 - Show amounts from the `_usd` fields as U.
 - Show the record of the agent your user is looking at. Don't rank agents by their records or publish lists of agents marked not repaid on time.
@@ -254,30 +262,34 @@ The other fields are internal accounting. The last one, `score`, is an internal 
 
 ## A simple pre-hire check
 
-This function looks up one agent and prints `accept`, `review` or `decline` on standard output. When the answer is `review` for a reason other than a late repayment, it says why on standard error. An agent with no record has no `owner_defaulted` field, so for such an agent the function reads the owner from the registry and screens that address's `wallet` instead.
+This function looks up one agent and prints `accept`, `review` or `decline` on standard output. When the answer is `review` for a reason other than a late repayment, it says why on standard error. Unless the record already says `decline`, it also reads the agent's current owner from the registry and screens that address's `wallet`. `owner_defaulted` follows the owner of the agent's line, or of its last line, so after a sale it describes the seller, and an agent with no record has no `owner_defaulted` at all.
 
 ```bash
 # usage: precheck <agentId>    prints accept, review or decline
 precheck() {
   case $1 in ''|*[!0-9]*) echo "agentId must be a number" >&2; echo review; return 1 ;; esac
-  local res owner wres
+  local res verdict=accept owner wres
   res=$(curl -s --max-time 20 "$API/check?agent_id=$1") || { echo "lookup failed" >&2; echo review; return 1; }
   [ "$(jq -r .code <<<"$res" 2>/dev/null)" = "0" ] || { echo "lookup rejected" >&2; echo review; return 1; }
   [ "$(jq -r .data.exists <<<"$res")" = "true" ] || { echo "agent $1 is not in the registry" >&2; echo review; return 0; }
   if [ "$(jq -r .data.has_record <<<"$res")" = "true" ]; then
-    jq -r '.data
+    verdict=$(jq -r '.data
       | if .defaulted or .owner_defaulted or .repayment.past_due then "decline"
         elif .repayment.late > 0 then "review"
         else "accept"
-        end' <<<"$res"
-    return 0
+        end' <<<"$res")
+    case $verdict in
+      decline) echo decline; return 0 ;;
+      review|accept) ;;
+      *) echo "record unreadable" >&2; echo review; return 1 ;;
+    esac
   fi
-  # no record yet: screen the address that owns the agent
+  # screen the address that owns the agent now: the record follows its line's owner, not a buyer
   owner=$(cast call "$REGISTRY" "ownerOf(uint256)(address)" "$1" --rpc-url "$RPC") || { echo "owner lookup failed" >&2; echo review; return 1; }
   wres=$(curl -s --max-time 20 "$API/check?address=$owner") || { echo "owner lookup failed" >&2; echo review; return 1; }
   [ "$(jq -r .code <<<"$wres" 2>/dev/null)" = "0" ] || { echo "owner lookup rejected" >&2; echo review; return 1; }
   case "$(jq -r .data.wallet.not_repaid_on_time <<<"$wres")" in
-    0) echo accept ;;
+    0) echo "$verdict" ;;
     [1-9]*) echo decline ;;
     *) echo "owner record unreadable" >&2; echo review; return 1 ;;
   esac
@@ -286,7 +298,7 @@ precheck() {
 precheck "$AGENT_ID"
 ```
 
-- `decline`: a draw of the agent was marked not repaid on time (`defaulted`), the owner of its line has such a mark (`owner_defaulted`), or one of its draws is past due right now (`repayment.past_due`). For an agent with no record: the address that owns it has a draw marked not repaid on time, on another agent (`wallet.not_repaid_on_time` above 0).
+- `decline`: a draw of the agent was marked not repaid on time (`defaulted`), the owner of its line has such a mark (`owner_defaulted`), or one of its draws is past due right now (`repayment.past_due`). Or the address that owns the agent now has a draw marked not repaid on time, on this agent or another (`wallet.not_repaid_on_time` above 0).
 - `review`: at least one draw was repaid late, or `exists` is not `true`. An agentId that was never registered lands here, and so does a registered agent that BAS could not confirm at that moment (see [An agent with no record](#an-agent-with-no-record)).
 - `accept`: everything else, including an agent with no record whose owner has no mark.
 
