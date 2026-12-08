@@ -37,7 +37,7 @@ Every response has HTTP status 200. Read `code` to tell success from failure.
 | Success | `0` | `""` | The result |
 | Rejected | `1` | `"Rejected"` | At least `reason` and `next_step` |
 | Invalid parameters | `1` | `"Invalid Request"` | `{"reason": "INVALID_REQUEST", "next_step": "fix_request"}` |
-| Service unavailable | `1` | `"Credit line unavailable"` or `"Rejected"` | `{"reason": "CREDIT_UNAVAILABLE", "next_step": "retry_later"}` |
+| Service unavailable | `1` | `"Credit line unavailable"` or `"Rejected"` | `"reason": "CREDIT_UNAVAILABLE"`, `"next_step": "retry_later"`. With `"Credit line unavailable"` (BAS Credit is not configured), only those two keys. With `"Rejected"` (BAS is behind the chain or cannot issue invites right now), the endpoint's full rejection body |
 | Internal error | `1` | `"Internal Error"` | Absent |
 
 The top-level `status` is `"success"` when `code` is `0` and `"failed"` otherwise. `GET /eligibility` and `POST /line` also return a `data.status` of their own: `ready`, `need_bond` or `rejected` from `GET /eligibility`, and `ready` or `rejected` from `POST /line`.
@@ -59,7 +59,7 @@ The top-level `status` is `"success"` when `code` is `0` and `"failed"` otherwis
 | `repay_loans` | Repay every outstanding draw, then try again. |
 | `not_available` | BAS Credit is not available for this agent, owner or draw. |
 
-When an object does not apply, its key is absent, not `null`:
+In these cases, a key that does not apply is absent rather than `null`. Elsewhere, fields that can be empty are documented as nullable and come as `null`:
 
 - A rejection from `GET /eligibility` carries no `tier`, `consent` or `bond_transactions`.
 - A rejection from `POST /line` carries no `tier`, but it can carry what the next step needs: `bond_transactions` with `NEED_BOND`, and `invite` and `transaction` with `INVITE_PENDING`. See [`POST /line`](#post-line).
@@ -396,7 +396,7 @@ Pass exactly one of the three parameters.
 | Parameter | Description |
 |---|---|
 | `agent_id` | The agent's `agentId`. Returns one record. |
-| `address` | An owner, an agent wallet, the holder of the open line, or the holder of the most recent line that ended. Any letter case. Returns `query`, `wallet` and up to 20 `agents`, highest `agentId` first. |
+| `address` | An owner, an agent wallet, the holder of the open line, or the holder of the most recent line that ended. Any letter case. Returns `query`, `wallet` and up to 20 `agents`, sorted highest `agentId` first. Agents with a line held by the address come first in that selection. |
 | `name` | A Binance Agent ID name, with or without `.ai`. Returns the same shape as `address`, for the address that holds the name. |
 
 ```bash
@@ -502,6 +502,8 @@ Record fields:
 - `name`: the `.ai` name of one address: the holder of the open line, else the holder of the most recent line, else the NFT holder. It is that address's Binance Agent ID name, with no fallback to another address; `null` when that address has none.
 - `has_record`: `true` once the agent has ever held a line. Without a record, only `agent_id`, `exists`, `agent_uid`, `name` and `has_record` are returned, and nothing is shown as zero.
 - `line`: the current line, `null` when there is none.
+  - `amount` and `amount_usd` are the line's size: 5 U or 25 U, or a size in between or below. Freezing a line releases its undrawn part, a draw marked not repaid on time comes off it, and after a late repayment the keeper takes back the undrawn part above 5 U. `available_usd` is that size minus the principal outstanding, never below 0.
+  - `frozen` is `true` once the guardian has frozen the line: no new draw, and repayments still work.
   - `backer` is `"treasury"` when the BAS treasury backs the line, otherwise the sponsor's `agentId`. In this phase the treasury is the only sponsor.
   - `basis` and `bonded` are as in `GET /eligibility`.
   - `opened_at` is when the line was opened, `null` until the indexer has recorded it.
@@ -511,7 +513,7 @@ Record fields:
   - `on_time`: draws repaid by their due time. `late`: draws repaid after their due time.
   - `repaid_by_other`: draws repaid by an address that is not one of the agent's own (see `payer_relation` under `GET /loans`). `paid_to_other`: draws paid out to such an address.
   - `active_loans` and `principal_out_usd`: draws outstanding and their total. `next_due_at`: the earliest due time among them, `null` when none. `past_due`: an outstanding draw is past its due time.
-  - `amount_due_usd`: what repaying every outstanding draw now would cost, principal plus fee, the sum of each draw's `due` from `GET /tx/repay`; `"0"` when none. `next_defaultable_at`: the earliest `defaultable_at` among them, the time after which anyone can mark that draw not repaid on time; `null` when none. Show it as the time to repay by.
+  - `amount_due_usd`: what repaying every outstanding draw now would cost, principal plus fee, the sum of each draw's `due` from `GET /tx/repay`; `"0"` when none. `next_defaultable_at`: the earliest `defaultable_at` among them, the time after which anyone can mark that draw not repaid on time; `null` when none. It is the deadline before a permanent mark, not the due time: a repayment after `next_due_at` already counts as late.
 - `raise_progress`: progress toward the 25 U tier, present only for a treasury line below 25 U, otherwise `null`. `qualified_needed` is the number of qualifying repayments still needed; show progress as "Qualifying repayments N/3" with N = 3 − `qualified_needed`, and hide it when `raise_progress` is `null`. `days_needed` is the time left until 14 days after the agent's first line, rounded up to whole days, and `seconds_needed` is the same time in seconds. `blocked_by_late` is `true` once the agent has repaid late, after which no raise happens. `blocked_by_budget` is `true` when this period's raise budget (`treasury.raiseRoom()`) has less room than this raise needs: the keeper then waits for the budget to reset, even when every other condition is met. It is a network-wide limit, not something about this agent. `false` when there is room, `null` when BAS could not read the chain. `budget_resets_at` is set only while `blocked_by_budget` is `true`: the earliest time the next period starts and the raise budget is full again. Show progress as, for example, "Qualifying repayments 1/3". Also hide it when `defaulted`, `owner_defaulted` or `line.frozen` is `true`: that line cannot be raised.
 - `bond`: the agent's most recent bond, `null` if it never had one. A bond deposited before the agent's first line shows up once the line is opened, like every other record field.
   - `status`: `active` (held), `released` (returned) or `slashed` (forfeited after a draw was marked not repaid on time).
@@ -926,10 +928,10 @@ Example response:
 }
 ```
 
-- `at`: the block time of the event. Events in the same second are ordered by block and log position.
+- `at`: the block time of the event. Items are newest first; within the same second the order is fixed, but it may differ from the order on chain.
 - `agent_id`, `agent_uid`: the agent, and its page on the BAS site (`/agents/<agent_uid>`); `agent_uid` is `null` until the identity is indexed.
 - `agent_name`: the name the agent registered for itself, not the owner's `.ai` name that `GET /check` returns as `name`. `null` when there is none.
-- `amount` and `amount_usd`: the amount for that kind, in the table below.
+- `amount` and `amount_usd`: the amount for that kind, in the table below. Every kind listed carries an amount today, but treat both as nullable.
 - `tx`: the transaction.
 
 | `kind` | Event | `amount` |
@@ -960,7 +962,7 @@ Ignore a `kind` you don't recognize: new kinds may be added.
 | `ALREADY_LINED` | The agent already has a line (C-2). | `use_existing_line` | Draw on the existing line with `GET /tx/borrow`. If the agent NFT has just changed hands, this is the previous owner's line, which the keeper closes once nothing on it is outstanding; apply again after that. |
 | `OWNER_DEFAULTED` | The owner address has a draw marked not repaid on time (C-3). | `not_available` | Nothing. The mark on the address is permanent. |
 | `OWNER_HAS_LINE` | The owner already has a line for another agent, or an unused invite (C-4). | `one_line_per_owner` | One line per owner at a time. Close the other line with `GET /tx/leave` once nothing is outstanding, or wait for the invite to expire. |
-| `OWNER_LIFETIME_LIMIT` | The owner has already opened lines for 3 different agents (C-5). | `not_available` | Nothing. The limit lasts for the life of the address. |
+| `OWNER_LIFETIME_LIMIT` | The owner has already held lines on 3 other agents (C-5). An owner can apply again for an agent it has held a line on before. | `not_available` | Nothing. The limit lasts for the life of the address. |
 | `POOL_PAUSED` | The pool is paused (C-6, or at draw time). | `retry_later` | Try again after the pause. Repayments still work while paused. |
 | `TREASURY_FULL` | The treasury does not have enough free stake for this line, or to lock the fee of this draw (C-7). | `retry_later` | Try again later. |
 | `EPOCH_FULL` | This week's budget for new first lines is used up (C-8). | `retry_at` | Apply again after `retry_at`. |
@@ -971,7 +973,7 @@ Ignore a `kind` you don't recognize: new kinds may be added.
 | `INVITE_PENDING` | An unexpired invite already exists for this agent or owner (C-11), or the invite has already been used. | `send_pending_transaction` | If `data.transaction` is present, send it before `data.invite.expiry`. Otherwise check the record with `GET /check` first: an open line means the invite was used. If there is no line, another invite is still open for this agent or this owner; wait for it to expire, at most 15 minutes, then check eligibility again. |
 | `RATE_LIMITED` | Too many requests (C-12, or the per-IP limit). | `retry_later` | Wait and try again. See [Rate limits and caching](#rate-limits-and-caching). |
 | `NEED_BOND` | Only the bond lane is open to this agent, and no bond is in place. | `deposit_bond` | Send the two `bond_transactions`, then check eligibility again. |
-| `AGENT_ID_USED` | The owner's Binance Agent ID has already been used for a first line without a bond (A-6). | `check_eligibility_again` | Check eligibility again for the lane still open to you. |
+| `AGENT_ID_USED` | From `POST /line` only: another request used the owner's Binance Agent ID for a first line without a bond while this one was being reviewed. An Agent ID used earlier does not return this code: `GET /eligibility` then fails A-6 and moves the agent to the bond lane (`need_bond`). | `check_eligibility_again` | Check eligibility again for the lane still open to you. |
 | `INVITES_PAUSED` | BAS is not issuing invites at the moment. | `retry_later` | Try again later. |
 | `NO_LINE` | The agent has no line from the treasury, or, with `GET /tx/leave`, no line from any sponsor. | `check_eligibility_again` | Apply for a line first. There is no line to leave. |
 | `OWNER_CHANGED` | The agent NFT changed hands. The line belongs to the owner who opened it. | `check_eligibility_again` | The new owner cannot draw on the old line. Once BAS closes it, apply for a line of your own with your Agent ID or a bond. |

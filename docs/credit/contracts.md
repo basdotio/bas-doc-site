@@ -63,7 +63,7 @@ Chain ID 97. For trying BAS Credit with test tokens: see [Try it on the testnet]
 Treasury root `agentId`: 3066.
 
 - MockU has no value, and anyone can mint it with `mint(address,uint256)`.
-- The amounts, the fee and the bond match mainnet. The timers are shorter, and the timelock has no delay. See the [comparison table](./quick_start.md#try-it-on-the-testnet).
+- The amounts, the fee and the bond match mainnet. The timers are shorter, the raise's internal check on the repayment history asks for less, and the timelock has no delay. See the [comparison table](./quick_start.md#try-it-on-the-testnet).
 - As on mainnet, the Identity Registry here is the one the pool reads agents from. It is not the testnet Identity Registry listed in [ERC-8004 Contracts](../erc8004/contracts.md).
 
 ## CreditPool
@@ -191,7 +191,7 @@ enum LoanStatus { None, Active, Repaid, Defaulted }
 - `defaulted` is permanent. `frozen` is cleared when the line ends.
 - `sponsor` is the sponsor's `agentId`, 0 when the agent has no line. `delegatedIn` is the current line, and `principalOut` and `activeLoans` are the draws outstanding.
 - `loansRepaid`, `volumeRepaid` and `feesPaid` count repaid draws, their principal and their fees. `qualifiedRepaid` counts qualifying repayments. `dollarSecondsRepaid` is the sum of principal × seconds held, capped at the term, over repaid draws.
-- `isRoot`, `delegatedOut` and `childrenDefaulted` apply to sponsor identities. `premiumBps` and `premiumCap` are always 0 on a treasury line.
+- `isRoot`, `delegatedOut` and `childrenDefaulted` apply to sponsor identities. `premiumBps` is always 0 on a treasury line. `premiumCap` records the consent's `maxPremiumBps`, which is 0 for a line opened through the API.
 
 `Loan`:
 

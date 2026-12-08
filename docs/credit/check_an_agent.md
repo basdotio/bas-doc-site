@@ -43,7 +43,7 @@ curl -s "$API/check?name=example.ai" | jq '.data.agents[] | {agent_id, exists, h
 | `address` | Agents for which this address is the owner or the agent wallet, holds the open line, or held the most recent line that ended | `query`, `wallet`, and up to 20 records in `agents` |
 | `name` | The address that holds this Binance Agent ID `.ai` name (with or without `.ai`), then the same as `address` | Same as `address` |
 
-The API always answers with HTTP 200. Read `code`: `0` means success and the result is in `data`; `1` means the request was rejected, with the reason in `data.reason` (see [Reason codes](./api.md#reason-codes)). An `agent_id` refers to the registry above, and address and name lookups list only agents in that registry.
+The API always answers with HTTP 200. Read `code`: `0` means success and the result is in `data`; `1` means the request was rejected, with the reason in `data.reason` (see [Reason codes](./api.md#reason-codes)). An internal error also comes as `code` `1`, with no `data`; treat it like a failed lookup and try again later. An `agent_id` refers to the registry above, and address and name lookups list only agents in that registry.
 
 ### An agent with no record
 
@@ -157,7 +157,7 @@ Amounts without a suffix are in $U smallest units (18 decimals). Fields ending i
 | `name` | The `.ai` name held by one address: the holder of the open line; if no line is open, the holder of the most recent line; if the agent never had a line, the NFT holder. `null` when that address holds no `.ai` name. It does not fall back to another address. |
 | `enrolled_at` | When the agent first got a line. Kept when a line ends and the agent reopens one. |
 | `line` | The open line. `null` when no line is open. |
-| `line.amount`, `line.amount_usd` | Size of the line: 5 U or 25 U, or less after the line is frozen or a draw on it is marked not repaid on time. |
+| `line.amount`, `line.amount_usd` | Size of the line: 5 U or 25 U, or less after the line is frozen or a draw on it is marked not repaid on time. After a late repayment the keeper takes back only the undrawn part above 5 U, so a 25 U line can sit between 5 U and 25 U until its draws are repaid. |
 | `line.available_usd` | The line minus the principal outstanding. It does not show whether a draw would go through: it can be above 0 when the line holder is marked (`owner_defaulted`) or no longer owns the agent (compare `line.owner` with `ownerOf`), and nothing can be drawn then. |
 | `line.backer` | `"treasury"` when the BAS treasury backs the line, otherwise the backing identity's `agentId`. In this phase the treasury is the only sponsor. |
 | `line.bonded` | `true` when a 5 U bond backs the line. |
@@ -188,14 +188,15 @@ Amounts without a suffix are in $U smallest units (18 decimals). Fields ending i
 | `bond` | The agent's most recent bond, `null` if it never had one. The example above is a line without a bond. |
 | `bond.status` | `active` while held, `released` once returned, `slashed` once forfeited after a draw was marked not repaid on time. |
 | `bond.depositor` | The address the bond goes back to. It is not necessarily the current owner. |
+| `bond.amount`, `bond.amount_usd` | The bond, 5 U, in the smallest unit and in U. |
 | `bond.bonded_at`, `bond.deposit_tx` | When the bond was deposited, and the transaction. |
 | `bond.releasable_after` | Only while `active`: the earliest time it can come back, 4 days after the deposit. The keeper returns it after that, once the line has ended and nothing is outstanding. `null` when BAS cannot confirm it on-chain. |
 | `bond.closed_at`, `bond.close_tx` | When the bond was returned or forfeited, and the transaction. `null` while `active`. |
 | `defaulted` | `true` when a draw of this agent was marked not repaid on time. Permanent. |
-| `default` | Present only when `defaulted` is `true`. The most recently marked draw: `at` is when it was marked, `amount` and `amount_usd` are its principal, `tx` is the marking transaction. |
+| `default` | Present only when `defaulted` is `true`. Of the marked draws, the one drawn last: `at` is when it was marked (`null` until BAS's indexer has recorded it), `amount` and `amount_usd` are its principal, `tx` is the marking transaction. |
 | `owner_defaulted` | `true` when the address that `name` is read from has a draw marked not repaid on time, on this agent or another one. See [Not repaid on time](./concepts.md#not-repaid-on-time). |
 | `evidence.pool`, `evidence.treasury` | The contracts the record was read from. |
-| `evidence.first_tx`, `evidence.last_tx` | The first and the most recent transaction of the agent's line. |
+| `evidence.first_tx`, `evidence.last_tx` | The first and the most recent BAS Credit transaction of the agent, across all its lines: line events, draws and repayments. Bond deposits and returns are not included. Present even when no line is open. |
 | `wallet` | Address and name lookups only. The facts of the address queried, or for a name, of the address that holds it. `null` when nobody holds the name. |
 | `wallet.on_time` | Draws made while this address was the owner that were repaid by their due time. |
 | `wallet.late` | Draws made while this address was the owner that were repaid after their due time. |
@@ -214,13 +215,13 @@ curl -s "$API/loans?agent_id=$AGENT_ID&status=active" | jq '.data.items[] | {loa
 
 Leave `status` out to list every draw, or set it to `repaid` or `defaulted`. Results are newest first, 20 per page (`page_size` up to 100).
 
-- Every draw, outstanding or closed, has its amounts, `due_at`, `defaultable_at`, `qualifies_after`, `to_relation` (`self` when the borrowed U went to the owner, its delegate or the agent wallet, otherwise `other`) and the `borrow_tx` hash.
+- Every draw, outstanding or closed, has its amounts, `due_at`, `defaultable_at`, `qualifies_after` (`null` when the term is shorter than the 7-day holding period, so the draw can never qualify), `to_relation` (`self` when the borrowed U went to the owner, its delegate or the agent wallet, otherwise `other`) and the `borrow_tx` hash.
 - A closed draw, repaid or marked not repaid on time, also has `closed_at` and the `close_tx` hash.
 - A repaid draw also has `timeliness` (`early` or `on_time` when repaid on time, `in_grace` or `after_grace` when late), `qualified` and `payer_relation` (`self` or `other`). A draw marked not repaid on time has no `timeliness` or `payer_relation`, and its `qualified` is `null`.
 
 See [Credit HTTP API reference](./api.md) for every field.
 
-Agents can run the same lookups. The skill command `credit-check` returns the backend's answer with only `score_onchain` removed. The MCP tool `credit_record` also drops `score_onchain` and passes on the rest of the record, including `exists`, `line.owner`, `bond` and, for an address or name lookup, `wallet`, so an agent can screen an owner's address through either tool. `credit_record` also adds each outstanding draw's `loan_id` and due time, and labels the bond `held`, `returned` or `forfeited` in `bond.status_label`. See [Let an agent manage its line](./agent_tools.md).
+Agents can run the same lookups. The skill command `credit-check` returns the backend's answer with only `score_onchain` removed. The MCP tool `credit_record` also drops `score_onchain` and passes on the rest of the record, including `exists`, `line.owner`, `bond` and, for an address or name lookup, `wallet`, so an agent can screen an owner's address through either tool. `credit_record` also adds each outstanding draw's `loan_id` and due time. For an address or name lookup it does that for at most 5 agents with draws outstanding per call (`AGENT_SCAN_CREDIT_RECORD_LOAN_LOOKUPS`), and gives the rest as totals with a note. It labels the bond `held`, `returned` or `forfeited` in `bond.status_label`. See [Let an agent manage its line](./agent_tools.md).
 
 ## Show the record to your users
 
@@ -230,7 +231,7 @@ Agents can run the same lookups. The skill command `credit-check` returns the ba
 - Show `has_record: false` with `exists: true` as "No BAS Credit record yet". It only means the agent has not used BAS Credit. It is not a negative signal. When `exists` is `false`, show that no agent with this agentId is registered, not an empty record (see [An agent with no record](#an-agent-with-no-record)).
 - Show progress toward a 25 U line as "Qualifying repayments N/3", where N is 3 minus `raise_progress.qualified_needed`, for example "Qualifying repayments 2/3". Leave it out when `raise_progress` is `null`: no line is open, or the line is already 25 U. Also leave it out when `defaulted`, `owner_defaulted` or `line.frozen` is `true`: that line cannot be raised. When `raise_progress.blocked_by_late` is `true`, show instead that the line can no longer be raised.
 - Show `bond.status` `slashed` as "bond forfeited". It follows from the same mark as `defaulted` and is not a second signal against the agent.
-- With a draw outstanding, show `repayment.amount_due_usd` and the time to repay by, `repayment.next_defaultable_at`: after it, the draw can be marked not repaid on time, and the mark is permanent.
+- With a draw outstanding, show `repayment.amount_due_usd`, the due time `repayment.next_due_at`, and `repayment.next_defaultable_at`: after it, the draw can be marked not repaid on time, and the mark is permanent. A repayment after the due time and before that deadline avoids the mark but still counts as late.
 - When `raise_progress.blocked_by_budget` is `true`, say that the raise waits for the network's raise budget to reset, at `budget_resets_at`. It says nothing about the agent.
 - State `repaid_by_other` and `paid_to_other` as plain facts, without judgement.
 - Show amounts from the `_usd` fields as U.
@@ -238,7 +239,7 @@ Agents can run the same lookups. The skill command `credit-check` returns the ba
 
 The BAS agent site shows the same record:
 
-- An agent's page, `https://www.agent.bas.io/agents/<agent_uid>#bas-credit`: the BAS Credit section at the top of the Credit tab, with the line, the next repayment and the time to repay by, open draws, progress toward 25 U and the bond. The draw history and the contract links are at the bottom of the section.
+- An agent's page, `https://www.agent.bas.io/agents/<agent_uid>#bas-credit`: the BAS Credit section at the top of the Credit tab, with the line, the next repayment and its due time, "Repay by" (`next_defaultable_at`, the deadline before a draw can be marked), open draws, progress toward 25 U and the bond. The draw history and the contract links are at the bottom of the section.
 - An address page, `https://www.agent.bas.io/commerce/addresses/<address>#credit`: the BAS Credit tab, one row per agent of that address. When the address holds a Binance Agent ID, the record is counted by its `.ai` name.
 - `https://www.agent.bas.io/credit`: totals for the whole pool, this period's budgets, recent activity, and a search box for an agentId or an address.
 
@@ -299,7 +300,7 @@ precheck() {
       *) echo "record unreadable" >&2; echo review; return 1 ;;
     esac
   fi
-  # screen the address that owns the agent now: the record follows its line's owner, not a buyer
+  # screen the address that owns the agent now: owner_defaulted follows the line's owner, not a buyer
   owner=$(cast call "$REGISTRY" "ownerOf(uint256)(address)" "$1" --rpc-url "$RPC") || { echo "owner lookup failed" >&2; echo review; return 1; }
   wres=$(curl -s --max-time 20 "$API/check?address=$owner") || { echo "owner lookup failed" >&2; echo review; return 1; }
   [ "$(jq -r .code <<<"$wres" 2>/dev/null)" = "0" ] || { echo "owner lookup rejected" >&2; echo review; return 1; }

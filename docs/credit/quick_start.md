@@ -30,10 +30,10 @@ You need:
 If you don't have an agent yet, register one once you have [set up your environment](#set-up-your-environment). Replace the URL with the address of your agent's own registration file. The registry mints the agent NFT to you, and the command prints the new `agentId`, read from the `Transfer` event:
 
 ```bash
-cast send "$REGISTRY" "register(string)" "https://example.com/agent.json" --account "$ACCOUNT" --rpc-url "$RPC" --json | jq -r '.logs[] | select(.topics[0]=="0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef") | .topics[3]' | cast to-dec
+cast send "$REGISTRY" "register(string)" "https://example.com/agent.json" --account "$ACCOUNT" --rpc-url "$RPC" --json | jq -r '(.data? // .) | (if type == "array" then .[0] else . end) | .logs[] | select(.topics[0]=="0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef") | .topics[3]' | cast to-dec
 ```
 
-Set `AGENT_ID` to the number it prints.
+Set `AGENT_ID` to the number it prints. The `jq` filter reads the receipt whether your `cast` version prints it at the top level or wraps it in `data`.
 
 ### Bond-free lanes
 
@@ -510,7 +510,7 @@ Common reverts when you send a transaction:
 | `HookStarved` | The gas limit was too low for a draw, for leaving, or for a repayment on a frozen or marked line | Send again with at least the API's `gas`: 1,000,000 for a draw, 600,000 for leaving, 800,000 for such a repayment. `send_tx` uses the API's value |
 | `InviteExpired` / `InviteUsed` | The invitation is more than 15 minutes old, or was already used | Start again at step 1 |
 | `BadConsent` | The consent no longer matches the chain: for example, the agent NFT changed hands, so the consent's `owner` is no longer `ownerOf(agentId)`, or its nonce was already used | Start again at step 1 |
-| `NotInvited` | The invitation key has been revoked, or the invitation doesn't match the consent's owner, amount or lane | Wait until the invitation has expired, 15 minutes after step 4, then start again at step 1. Before that, step 4 returns the same invitation |
+| `NotInvited` | The invitation key has been revoked, or the invitation doesn't match the consent's owner, amount or lane | If the key was revoked, step 4 now answers `INVITES_PAUSED`: BAS has paused invites, so try again later. Otherwise wait until the invitation has expired, 15 minutes after step 4, then start again at step 1. Before that, step 4 returns the same invitation |
 | `BondRequired` | The line is on the bond lane, and the current owner's bond is not in place | Deposit the bond (step 2) |
 | `StaleBond` | A previous owner's bond is still held, and the line is bond-free | Deposit your own bond, which returns theirs, or wait until theirs is returned. Then start again at step 1 |
 | `FeeTooHigh` | The fee rose above the quote | Get a new quote (step 5) |
@@ -536,18 +536,18 @@ If `cast` reports `nonce too low` right after another transaction, the RPC node 
 
 ## Try it on the testnet
 
-BAS Credit also runs on the BNB Smart Chain testnet (chain 97), with its own contracts, its own API and a test token, MockU, that has no value and that anyone can mint. Amounts, the fee and the bond are the same as on mainnet, and the timers are shorter, so a whole run takes a few hours instead of a week. Only the bond lane works there: the bond-free lanes need a Binance Agent ID, which exists only on mainnet. Binance lists no BSC testnet for the Agentic Wallet, so sign with another wallet there.
+BAS Credit also runs on the BNB Smart Chain testnet (chain 97), with its own contracts, its own API and a test token, MockU, that has no value and that anyone can mint. Amounts, the fee and the bond are the same as on mainnet. The timers are shorter and the raise's internal check on the repayment history asks for less, so a whole run takes a few hours instead of a week. Only the bond lane works there: the bond-free lanes need a Binance Agent ID, which exists only on mainnet. Binance lists no BSC testnet for the Agentic Wallet, so sign with another wallet there.
 
 | | Testnet | Mainnet |
 |---|---|---|
 | A repayment counts as qualifying if the draw was held at least | 20 minutes | 7 days |
-| Shortest term | 1 hour | 1 day |
+| Shortest term through the API (the testnet contract allows 1 hour) | 1 day | 1 day |
 | Grace period after the due time | 1 day | 3 days |
 | Time since the agent's first line before a raise | 1 hour | 14 days |
 | A line with no draw or repayment is reclaimed after | 2 hours | 30 days |
 | A bond can come back, once the line has ended, this long after the deposit | 1 hour | 4 days |
 | Timelock delay | None | 48 hours |
-| The keeper waits after a pause ends | 1 hour | 3 days |
+| After a pause ends, the keeper waits this long before it marks draws not repaid on time | 1 hour | 3 days |
 
 A draw that is not repaid by the end of the grace period is marked as not repaid on time on the testnet too, and the owner address can then never draw there again. Use a separate key for the testnet, and never send mainnet funds to the testnet addresses.
 
@@ -562,7 +562,7 @@ The agent creates a throwaway wallet on your machine for the trial. It keeps the
 1. asks you for test BNB for gas: send at least 0.002 tBNB to the address it gives you, from a testnet faucet or another testnet wallet;
 2. mints 100 test U, registers an agent, deposits the 5 U bond, signs the consent and opens a 5 U line;
 3. draws 5 U and repays it, three times, each time after the 20-minute qualifying hold;
-4. waits for the keeper to raise the line to 25 U;
+4. waits up to 45 minutes for the keeper to raise the line to 25 U. If this period's raise budget is used up (`raise_progress.blocked_by_budget`), it reports when the budget resets and moves on;
 5. leaves the line, waits for the bond to come back and reports the return transaction from the record's `bond`.
 
 It reports every transaction with a link to testnet BscScan, and ends with the agent's repayment record. A full run takes 2 to 2.5 hours, most of it waiting on the timers. A quick run, with one draw and no raise, takes about 1.5 hours.

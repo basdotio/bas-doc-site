@@ -115,7 +115,7 @@ baw_preview() {
 
 Each call expands to `baw contract-call preview --binanceChainId "$CHAIN_ID" --from "$WALLET" --to <to> --value 0 --inputData <data> --gasLimit <gas> --json`, with the values copied from the API's transaction. Always pass `--gasLimit` with the transaction's `gas`. It is a cap, not extra spend: the preview simulates the call with that limit, and the same value goes on chain. It goes on `preview` only, and `execute` reuses it.
 
-When the API rejects a request, `code` is 1 and there is no transaction, so `baw_preview` stops with `unexpected chain_id`. Each step's `jq` line prints `code` and `reason`: read them first, and look the reason up in [Reason codes](./api.md#reason-codes).
+When the API rejects a request, `code` is 1 and there is usually no transaction, so `baw_preview` stops with `unexpected chain_id`. The exception is `INVITE_PENDING` from step 4: when an invitation issued to the same owner for this agent is still open, the response carries its `firstLine` transaction, which you can preview and send before `data.invite.expiry`. Each step's `jq` line prints `code` and `reason`: read them first, and look the reason up in [Reason codes](./api.md#reason-codes).
 
 After each preview, read the parsed operation and its risks. If they match the step and the owner says yes, execute it with the `requestId` the preview returned:
 
@@ -153,7 +153,7 @@ curl -s "$API/eligibility?agent_id=$AGENT_ID" > eligibility.json
 jq '{code, status: .data.status, reason: .data.reason, tier: .data.tier, next_step: .data.next_step}' eligibility.json
 ```
 
-When the wallet has held its Agent ID for 7 days and the agent passes the other checks, expect `status` `ready` with `tier.basis` `agent_id`, or `agent_id_work` for the 25 U lane. `need_bond` and `rejected` mean the same as in the quick start. The response carries a consent whose deadline is about 1 hour away, so finish steps 2 to 4 within about 45 minutes.
+When the wallet has held its Agent ID for 7 days and the agent passes the other checks, expect `status` `ready` with `tier.basis` `agent_id`, or `agent_id_work` for the 25 U lane. `need_bond` and `rejected` mean the same as in the quick start. The response carries a consent whose deadline is about 1 hour away, so finish steps 2 to 4 within about 45 minutes. On the bond lane, step 2 fetches the eligibility again, and the hour counts from that new consent.
 
 ## 2. Deposit the bond (bond lane only)
 
@@ -184,7 +184,7 @@ MSG=$(jq -c --arg w "$WALLET" '{method: "eth_signTypedData_v4", params: [$w, .]}
 baw sign-message preview --binanceChainId "$CHAIN_ID" --signType EIP712 --message "$MSG" --json
 ```
 
-Check the preview as in [step 3 of the quick start](./quick_start.md#3-sign-the-consent): domain `BAS Credit`, chain 56, the pool as the verifying contract, your `agentId`, the wallet address as `owner`, `maxPremiumBps` `"0"`, and a deadline about 1 hour after step 1. Signing moves no funds, but it authorizes the line. With the owner's yes, execute it with the preview's `requestId`:
+Check the preview as in [step 3 of the quick start](./quick_start.md#3-sign-the-consent): domain `BAS Credit`, chain 56, the pool as the verifying contract, your `agentId`, the wallet address as `owner`, `maxPremiumBps` `"0"`, and a deadline about 1 hour after you fetched the eligibility (step 1, or step 2 on the bond lane). Signing moves no funds, but it authorizes the line. With the owner's yes, execute it with the preview's `requestId`:
 
 ```bash
 REQUEST_ID=...   # data.requestId from the sign-message preview

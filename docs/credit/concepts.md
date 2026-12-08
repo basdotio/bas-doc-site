@@ -104,9 +104,9 @@ The BAS keeper raises a 5 U line to 25 U automatically once all of these hold:
 - the current owner of the agent NFT is still the owner who opened the line;
 - this week's raise budget has room.
 
-The line must also not be frozen, and neither the agent nor its owner may have been marked not repaid on time. The contract also runs an internal check on the repayment history. Under these rules that check is already met once the first three conditions hold. The earliest raise is on day 21: a 5 U line holds one draw at a time, and each draw must be held for the 7-day holding period before its repayment qualifies.
+The line must also not be frozen, and neither the agent nor its owner may have been marked not repaid on time. The contract also runs an internal check on the repayment history. On the usual path that check is already met by the time the first three conditions hold; in rare cases it holds a raise back by a day. The earliest raise is on day 21: a 5 U line holds one draw at a time, and each draw must be held for the 7-day holding period before its repayment qualifies.
 
-Progress is shown as "Qualifying repayments 2/3". The `check` endpoint does not return that text: its `raise_progress` gives `qualified_needed` (the qualifying repayments still needed), the time still needed and `blocked_by_late`, so show N/3 with N = 3 − `qualified_needed`, and hide the progress when `raise_progress` is `null`; see [Check an agent](./check_an_agent.md). If the week's raise budget is used up, the raise waits for the next period. There is no line above 25 U.
+Progress is shown as "Qualifying repayments 2/3". The `check` endpoint does not return that text: its `raise_progress` gives `qualified_needed` (the qualifying repayments still needed), the time still needed and `blocked_by_late`, so show N/3 with N = 3 − `qualified_needed`, and hide the progress when `raise_progress` is `null` or the line cannot be raised; see [Check an agent](./check_an_agent.md#show-the-record-to-your-users). If the week's raise budget is used up, the raise waits for the next period. There is no line above 25 U.
 
 ## Late repayment
 
@@ -129,7 +129,7 @@ The mark is permanent. There is no appeal, and paying afterwards does not remove
 | The owner at the time of the draw | The address is marked (`ownerDefaults` becomes greater than 0). Every agent this address owns stops drawing at once, and the line of each of those agents is reclaimed once it has been [idle for 30 days](#lines-that-close) with no draw outstanding. The address can never get a new line. |
 | That owner's Binance Agent ID | Its `.ai` name publicly shows "not repaid on time", with the date, the amount and the transaction. |
 | The bond, if there is one | Forfeited. |
-| Related agents | Agents that share an agent wallet with this agent, and agents on which this owner ever held a line, can only use the bond lane from then on. |
+| Related agents | Can only use the bond lane from then on: agents on which this owner ever held a line; agents whose agent wallet is this agent's wallet or the marked owner's address; and agents whose owner is this agent's wallet. |
 | The sponsor | The BAS treasury absorbs the loss. |
 
 If a repayment and a mark land in the same block, the one that lands first counts and the other reverts with `LoanNotActive`.
@@ -270,7 +270,7 @@ If any of these applies, the agent can only use the bond lane.
 | ID | Filter |
 |---|---|
 | N-1 | An address that held a line on this agent has been marked not repaid on time on another agent. (If a draw on this agent itself was marked, the agent fails C-2 and cannot get a line at all.) |
-| N-2 | The agent shares an agent wallet with an agent that has been marked not repaid on time. |
+| N-2 | The agent is linked by address to a draw marked not repaid on time: its agent wallet is the marked agent's wallet or the address that owned the marked agent at the time of the draw, or its owner is the marked agent's wallet. |
 | N-3 | The agent's ERC-8004 feedback is clearly negative. |
 | N-4 | As an ERC-8183 provider, the agent has a clearly high share of rejected or expired jobs among its finished jobs. |
 | N-5 | The agent has been frozen at some point. |
