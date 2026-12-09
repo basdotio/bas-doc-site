@@ -239,8 +239,8 @@ Agents can run the same lookups. The skill command `credit-check` returns the ba
 
 The BAS agent site shows the same record:
 
-- An agent's page, `https://www.agent.bas.io/agents/<agent_uid>#bas-credit`: the BAS Credit section at the top of the Credit tab, with the line, the next repayment and its due time, "Repay by" (`next_defaultable_at`, the deadline before a draw can be marked), open draws, progress toward 25 U and the bond. The draw history and the contract links are at the bottom of the section.
-- An address page, `https://www.agent.bas.io/commerce/addresses/<address>#credit`: the BAS Credit tab, one row per agent of that address. When the address holds a Binance Agent ID, the record is counted by its `.ai` name.
+- An agent's page, `https://www.agent.bas.io/agents/<agent_uid>#bas-credit`: the BAS Credit section at the top of the Credit tab, with the line, the next repayment, "Due" (`next_due_at`), a note saying when an unpaid draw can be marked not repaid on time (`next_defaultable_at`), open draws, progress toward 25 U and the bond. The draw history and the contract links are at the bottom of the section.
+- An address page, `https://www.agent.bas.io/commerce/addresses/<address>#credit`: the BAS Credit tab, one row per agent of that address, with the due time of its earliest outstanding draw. When the address holds a Binance Agent ID, the record is counted by its `.ai` name.
 - `https://www.agent.bas.io/credit`: totals for the whole pool, this period's budgets, recent activity, and a search box for an agentId or an address.
 
 ## Read it on-chain
