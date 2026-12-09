@@ -157,7 +157,7 @@ Example response, `ready`:
     "checks": [
       { "id": "C-1", "status": "pass" }, { "id": "C-2", "status": "pass" }, { "id": "C-3", "status": "pass" },
       { "id": "C-4", "status": "pass" }, { "id": "C-5", "status": "pass" }, { "id": "C-6", "status": "pass" },
-      { "id": "C-7", "status": "pass" }, { "id": "C-8", "status": "pass" }, { "id": "C-13", "status": "pass" },
+      { "id": "C-7", "status": "pass" }, { "id": "C-8", "status": "pass" }, { "id": "C-13", "status": "pass" }, { "id": "C-14", "status": "pass" },
       { "id": "N-1", "status": "pass" }, { "id": "N-2", "status": "pass" }, { "id": "N-3", "status": "pass" },
       { "id": "N-4", "status": "pass" }, { "id": "N-5", "status": "pass" },
       { "id": "A-1", "status": "pass" }, { "id": "A-2", "status": "pass" }, { "id": "A-3", "status": "pass" },
@@ -214,8 +214,8 @@ Example response, `ready`:
 
   `tier.bonded` is `true` on the bond lane. [Eligibility rules](./concepts.md#eligibility-rules) explains when each basis applies.
 - `checks` lists every check by its rule number. `status` is `pass`, `fail` or `skipped`. `skipped` means an earlier check already decided the outcome. A failed check inside a tier group, such as `W-1` above, only means that tier is out of reach.
-- `notes` holds plain-English notes. With `need_bond` it includes `The bond channel only opens a 5 U line; a raise to 25 U comes from the repayment record.`: a bond opens only a 5 U line, and the line can later be raised to 25 U on qualifying repayments. If a previous owner's bond is still held for the agent, a note says that depositing your own bond refunds theirs in the same transaction, or that you can wait until it is released and apply again for a line without a bond.
-- `retry_at` is present with `EPOCH_FULL` and `TRUST_FULL`: the earliest start of the next weekly budget period.
+- `notes` holds plain-English notes. With `need_bond` it includes `The bond channel only opens a 5 U line; a raise to 25 U comes from the repayment record.`: a bond opens only a 5 U line, and the line can later be raised to 25 U on qualifying repayments. If a previous owner's bond is still held for the agent, a note says that depositing your own bond refunds theirs in the same transaction, or that you can wait until it is released and apply again for a line without a bond. On the bond lane, once your bond has been in the bond contract for the 4-day minimum, anyone can send it back to you, and `firstLine` reverts with `BondRequired` if that happens before it lands. A note then says so (`The bond was posted more than 4 days ago, so anyone can now send it back to the depositor; …`): send `firstLine` right away, and deposit the bond again if it has come back. The same note comes with the `firstLine` transaction from `POST /line`.
+- `retry_at` is present with `EPOCH_FULL`, `TRUST_FULL` and `LINE_OPENED_THIS_EPOCH`: the earliest start of the next weekly budget period.
 - `consent` is the complete EIP-712 request for the owner to sign as is, for example with `eth_signTypedData_v4` or `cast wallet sign --data`. Its `deadline` is one hour after the request. `sponsorId` is the treasury's own `agentId`, and `verifyingContract` is the CreditPool proxy. See [Consent (EIP-712)](./contracts.md#consent-eip-712).
 - If the agent's most recent BAS Agent Doctor result does not meet A-3 (an L2 or higher response from its declared endpoint within the last 14 days), the request runs a Doctor check on the spot, which can take up to about 45 seconds. Give the request a client timeout longer than that. After a passing check, no new on-the-spot check runs for 14 days; after a result below L2 or a timeout, none runs for 1 hour. The check carries on if your client disconnects, and a disconnect does not start the 1-hour wait. If the Doctor itself fails, the API returns an internal error and no wait applies.
 
@@ -244,7 +244,7 @@ Example response, rejected:
     "checks": [
       { "id": "C-1", "status": "pass" }, { "id": "C-2", "status": "pass" }, { "id": "C-3", "status": "pass" },
       { "id": "C-4", "status": "fail" }, { "id": "C-5", "status": "skipped" }, { "id": "C-6", "status": "skipped" },
-      { "id": "C-7", "status": "skipped" }, { "id": "C-8", "status": "skipped" }, { "id": "C-13", "status": "skipped" },
+      { "id": "C-7", "status": "skipped" }, { "id": "C-8", "status": "skipped" }, { "id": "C-13", "status": "skipped" }, { "id": "C-14", "status": "skipped" },
       { "id": "N-1", "status": "skipped" }, { "id": "N-2", "status": "skipped" }, { "id": "N-3", "status": "skipped" },
       { "id": "N-4", "status": "skipped" }, { "id": "N-5", "status": "skipped" },
       { "id": "A-1", "status": "skipped" }, { "id": "A-2", "status": "skipped" }, { "id": "A-3", "status": "skipped" },
@@ -312,7 +312,7 @@ Example response:
       { "id": "C-4", "status": "pass" }, { "id": "C-5", "status": "pass" }, { "id": "C-6", "status": "pass" },
       { "id": "C-7", "status": "pass" }, { "id": "C-8", "status": "pass" },
       { "id": "C-9", "status": "pass" }, { "id": "C-10", "status": "pass" }, { "id": "C-11", "status": "pass" },
-      { "id": "C-12", "status": "pass" }, { "id": "C-13", "status": "pass" },
+      { "id": "C-12", "status": "pass" }, { "id": "C-13", "status": "pass" }, { "id": "C-14", "status": "pass" },
       { "id": "N-1", "status": "pass" }, { "id": "N-2", "status": "pass" }, { "id": "N-3", "status": "pass" },
       { "id": "N-4", "status": "pass" }, { "id": "N-5", "status": "pass" },
       { "id": "A-1", "status": "pass" }, { "id": "A-2", "status": "pass" }, { "id": "A-3", "status": "pass" },
@@ -341,6 +341,7 @@ Example response:
 - `maxPremiumBps` must be `0`, `sponsorId` must be the treasury's `agentId`, `owner` must be the agent's current owner, and `nonce` must equal `pool.nonces(agentId)`. Otherwise the API answers `BAD_CONSENT`.
 - A rejection has `code` `1`, `data.status` `rejected` and the same structure, with `reason` and without `tier`:
   - `NEED_BOND` comes with `bond_transactions`.
+  - `EPOCH_FULL`, `TRUST_FULL` and `LINE_OPENED_THIS_EPOCH` come with `retry_at`.
   - `INVITE_PENDING` for the same owner and the same agent comes with `invite` and the `transaction` of the invite already issued, built with the consent you just posted. Send it before `invite.expiry`.
   - Before it attaches any transaction, the API reads the chain again: the invite key is still allowed, the invite is unused, the bond rules hold, and the weekly budgets and the treasury have room. If one of these fails, it answers `INVITES_PAUSED`, `BOND_MISSING`, `TREASURY_FULL`, `EPOCH_FULL` or `TRUST_FULL` instead, or `INVITE_PENDING` without a transaction when the invite has already been used. You never receive a transaction that would revert for these reasons.
 - `INVITE_PENDING` without a transaction: check the record first with `GET /check?agent_id=…`. If a line is open, the invite has been used. Otherwise another unexpired invite is in the way, one issued for this agent to a different owner or one for this owner on another agent. Wait for it to expire, at most 15 minutes, then call `GET /eligibility` again.
@@ -362,7 +363,7 @@ Example response, `INVITE_PENDING` with the pending invite's transaction:
       { "id": "C-4", "status": "pass" }, { "id": "C-5", "status": "pass" }, { "id": "C-6", "status": "pass" },
       { "id": "C-7", "status": "skipped" }, { "id": "C-8", "status": "skipped" },
       { "id": "C-9", "status": "pass" }, { "id": "C-10", "status": "pass" }, { "id": "C-11", "status": "fail" },
-      { "id": "C-12", "status": "pass" }, { "id": "C-13", "status": "pass" },
+      { "id": "C-12", "status": "pass" }, { "id": "C-13", "status": "pass" }, { "id": "C-14", "status": "pass" },
       { "id": "N-1", "status": "skipped" }, { "id": "N-2", "status": "skipped" }, { "id": "N-3", "status": "skipped" },
       { "id": "N-4", "status": "skipped" }, { "id": "N-5", "status": "skipped" },
       { "id": "A-1", "status": "skipped" }, { "id": "A-2", "status": "skipped" }, { "id": "A-3", "status": "skipped" },
@@ -514,7 +515,7 @@ Record fields:
   - `repaid_by_other`: draws repaid by an address that is not one of the agent's own (see `payer_relation` under `GET /loans`). `paid_to_other`: draws paid out to such an address.
   - `active_loans` and `principal_out_usd`: draws outstanding and their total. `next_due_at`: the earliest due time among them, `null` when none. `past_due`: an outstanding draw is past its due time.
   - `amount_due_usd`: what repaying every outstanding draw now would cost, principal plus fee, the sum of each draw's `due` from `GET /tx/repay`; `"0"` when none. `next_defaultable_at`: the earliest `defaultable_at` among them, the time after which anyone can mark that draw not repaid on time; `null` when none. It is the deadline before a permanent mark, not the due time: a repayment after `next_due_at` already counts as late.
-- `raise_progress`: progress toward the 25 U tier, present only for a treasury line below 25 U, otherwise `null`. `qualified_needed` is the number of qualifying repayments still needed; show progress as "Qualifying repayments N/3" with N = 3 − `qualified_needed`, and hide it when `raise_progress` is `null`. `days_needed` is the time left until 14 days after the agent's first line, rounded up to whole days, and `seconds_needed` is the same time in seconds. `blocked_by_late` is `true` once the agent has repaid late, after which no raise happens. `blocked_by_budget` is `true` when this period's raise budget (`treasury.raiseRoom()`) has less room than this raise needs: the keeper then waits for the budget to reset, even when every other condition is met. It is a network-wide limit, not something about this agent. `false` when there is room, `null` when BAS could not read the chain. `budget_resets_at` is set only while `blocked_by_budget` is `true`: the earliest time the next period starts and the raise budget is full again. Show progress as, for example, "Qualifying repayments 1/3". Also hide it when `defaulted`, `owner_defaulted` or `line.frozen` is `true`: that line cannot be raised.
+- `raise_progress`: progress toward the 25 U tier, present only for a treasury line below 25 U, otherwise `null`. It counts only the record of the owner who holds the line now: that owner's own draws on this agent, and the time since that owner first opened a line for it. After the agent NFT has changed hands, the previous owner's repayments do not count, so `raise_progress` can differ from the lifetime counts in `repayment`. `qualified_needed` is the number of qualifying repayments still needed; show progress as "Qualifying repayments N/3" with N = 3 − `qualified_needed`, and hide it when `raise_progress` is `null`. `days_needed` is the time left until 14 days after that owner's first line for the agent, rounded up to whole days, and `seconds_needed` is the same time in seconds. `blocked_by_late` is `true` once that owner has repaid a draw on the agent late, after which no raise happens, and also while any draw on the agent is past its due time. `blocked_by_budget` is `true` when this period's raise budget (`treasury.raiseRoom()`) has less room than this raise needs: the keeper then waits for the budget to reset, even when every other condition is met. It is a network-wide limit, not something about this agent. `false` when there is room, `null` when BAS could not read the chain. `budget_resets_at` is set only while `blocked_by_budget` is `true`: the earliest time the next period starts and the raise budget is full again. Show progress as, for example, "Qualifying repayments 1/3". Also hide it when `defaulted`, `owner_defaulted` or `line.frozen` is `true`: that line cannot be raised.
 - `bond`: the agent's most recent bond, `null` if it never had one. A bond deposited before the agent's first line shows up once the line is opened, like every other record field.
   - `status`: `active` (held), `released` (returned) or `slashed` (forfeited after a draw was marked not repaid on time).
   - `depositor`: the address the bond goes back to, not necessarily the current owner. `amount` and `amount_usd` as elsewhere.
@@ -850,7 +851,7 @@ Example response, a line on the bond lane:
 - The owner or the current delegate can send the transaction. `owner` is the NFT holder, and `delegate` is the delegate that can act now, `""` when there is none.
 - Before it builds the transaction, the API reads the chain. It answers `AGENT_NOT_FOUND` when the agent does not exist, `NO_LINE` when no sponsor backs the agent, and `LOAN_OPEN` while a draw is outstanding. Repay every outstanding draw first.
 - The whole line goes back to the sponsor. `line` and `line_usd` are the line handed back (`delegatedIn`). `sponsor_id` is the sponsor's `agentId`. `frozen` is `true` when the line is frozen.
-- Leaving does not change the agent's repayment record, and its first-line date is kept. To use BAS Credit again, start over with `GET /eligibility`: a new eligibility review, then a new line.
+- Leaving does not change the agent's repayment record, and its first-line date is kept. To use BAS Credit again, start over with `GET /eligibility`: a new eligibility review, then a new line. If the line you leave was opened in the current weekly budget period, a new line for the same agent has to wait for the next period: until then the API answers `LINE_OPENED_THIS_EPOCH` with `retry_at`.
 - `bas_line` is `true` when the BAS treasury is the sponsor. `false` means another sponsor backs the line. The bond contract takes a bond only for an agent with a treasury line or no line, so such an agent has to leave that line before it can deposit a bond here.
 - `bond` is `null` when no bond is held for the agent. A bond goes back to `depositor`, the address that deposited it, which is not necessarily the current owner. `releasable_after` is the deposit time plus 4 days. Once the agent has left and that time has passed, the BAS keeper sends `bond.release` to return it. Anyone can send `bond.release` too; see [InviteBond](./contracts.md#invitebond).
 
@@ -952,7 +953,7 @@ Ignore a `kind` you don't recognize: new kinds may be added.
 
 ## Reason codes
 
-`data.reason` takes one of these 34 values. Rule numbers such as C-4 refer to [Eligibility rules](./concepts.md#eligibility-rules).
+`data.reason` takes one of these 35 values. Rule numbers such as C-4 refer to [Eligibility rules](./concepts.md#eligibility-rules).
 
 | `reason` | Meaning | `next_step` | What to do |
 |---|---|---|---|
@@ -963,6 +964,7 @@ Ignore a `kind` you don't recognize: new kinds may be added.
 | `OWNER_DEFAULTED` | The owner address has a draw marked not repaid on time (C-3). | `not_available` | Nothing. The mark on the address is permanent. |
 | `OWNER_HAS_LINE` | The owner already has a line for another agent, or an unused invite (C-4). | `one_line_per_owner` | One line per owner at a time. Close the other line with `GET /tx/leave` once nothing is outstanding, or wait for the invite to expire. |
 | `OWNER_LIFETIME_LIMIT` | The owner has already held lines on 3 other agents (C-5). An owner can apply again for an agent it has held a line on before. | `not_available` | Nothing. The limit lasts for the life of the address. |
+| `LINE_OPENED_THIS_EPOCH` | This owner already opened a line for this agent in the current weekly budget period (C-14). | `retry_at` | Apply again after `retry_at`. A line opened in an earlier period can be reopened without waiting. |
 | `POOL_PAUSED` | The pool is paused (C-6, or at draw time). | `retry_later` | Try again after the pause. Repayments still work while paused. |
 | `TREASURY_FULL` | The treasury does not have enough free stake for this line, or to lock the fee of this draw (C-7). | `retry_later` | Try again later. |
 | `EPOCH_FULL` | This week's budget for new first lines is used up (C-8). | `retry_at` | Apply again after `retry_at`. |

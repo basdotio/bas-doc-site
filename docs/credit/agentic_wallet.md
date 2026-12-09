@@ -297,7 +297,7 @@ baw_preview "$(jq -c '.data.transaction' delegate.json)" "$POOL"   # pool.setDel
 
 ## Leave (optional)
 
-Leaving ends the line and hands it back whole to the treasury. It needs no outstanding draw, and you can't undo it: to use BAS Credit again, you apply from step 1. Get the unsigned `pool.leave` transaction from the API and preview it:
+Leaving ends the line and hands it back whole to the treasury. It needs no outstanding draw, and you can't undo it: to use BAS Credit again, you apply from step 1. If you opened this line in the current weekly budget period, a new line for the same agent has to wait for the next period. Get the unsigned `pool.leave` transaction from the API and preview it:
 
 ```bash
 curl -s "$API/tx/leave?agent_id=$AGENT_ID" > leave.json

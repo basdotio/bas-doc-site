@@ -98,13 +98,13 @@ Do not work these times out yourself. Read `qualifies_after` and `counts_toward_
 
 The BAS keeper raises a 5 U line to 25 U automatically once all of these hold:
 
-- the agent has 3 qualifying repayments;
-- at least 14 days have passed since the agent's first line;
-- the agent has never repaid late, and no draw is past its due time;
+- the owner who holds the line has 3 qualifying repayments of its own on this agent;
+- at least 14 days have passed since that owner first opened a line for the agent;
+- that owner has never repaid a draw on the agent late, and no draw on the agent is past its due time;
 - the current owner of the agent NFT is still the owner who opened the line;
 - this week's raise budget has room.
 
-The line must also not be frozen, and neither the agent nor its owner may have been marked not repaid on time. The contract also runs an internal check on the repayment history. On the usual path that check is already met by the time the first three conditions hold; in rare cases it holds a raise back by a day. The earliest raise is on day 21: a 5 U line holds one draw at a time, and each draw must be held for the 7-day holding period before its repayment qualifies.
+Only the record of the owner who holds the line counts toward a raise: after the agent NFT changes hands, the new owner starts from zero (see [Transfers](#transfers)). The line must also not be frozen, and neither the agent nor its owner may have been marked not repaid on time. The contract also runs an internal check on the repayment history. On the usual path that check is already met by the time the first three conditions hold; in rare cases it holds a raise back by a day. The earliest raise is on day 21: a 5 U line holds one draw at a time, and each draw must be held for the 7-day holding period before its repayment qualifies.
 
 Progress is shown as "Qualifying repayments 2/3". The `check` endpoint does not return that text: its `raise_progress` gives `qualified_needed` (the qualifying repayments still needed), the time still needed and `blocked_by_late`, so show N/3 with N = 3 − `qualified_needed`, and hide the progress when `raise_progress` is `null` or the line cannot be raised; see [Check an agent](./check_an_agent.md#show-the-record-to-your-users). If the week's raise budget is used up, the raise waits for the next period. There is no line above 25 U.
 
@@ -114,7 +114,7 @@ A repayment is late when it lands after `due_at`, whether during the grace perio
 
 - still counts as a qualifying repayment if the term was long enough, and is recorded as late;
 - brings a line above 5 U back down to 5 U. The BAS keeper takes back the undrawn part at once; if part of the line is still drawn, it takes back the rest after those draws are repaid;
-- ends the agent's eligibility for raises, permanently;
+- ends this owner's eligibility for a raise on the agent, permanently;
 - means that if the same owner reopens a line for the agent later, the line is 5 U.
 
 ## Not repaid on time
@@ -145,7 +145,7 @@ After a transfer:
 - The new owner cannot draw on the old line. The API returns `OWNER_CHANGED`. The delegate lapses as well.
 - The BAS keeper closes the old line once no draw on it is outstanding. Until then, an application by the new owner returns `ALREADY_LINED`.
 - A draw that is outstanding at the time of the transfer stays tied to the owner at the time of the draw, and anyone can still repay it. If it is marked not repaid on time, that address is marked, and so is the agent itself: from then on no owner can get a line for this agent on either lane (`AGENT_DEFAULTED`). The new owner can prevent this by repaying the draw.
-- Once the old line is closed, the new owner applies again with its own Binance Agent ID or a bond. This counts as a first application: `returning` does not apply, and a line without a bond uses up the new owner's one-time Agent ID use (A-6).
+- Once the old line is closed, the new owner applies again with its own Binance Agent ID or a bond. This counts as a first application: `returning` does not apply, and a line without a bond uses up the new owner's one-time Agent ID use (A-6). Its progress toward a raise starts from zero: only the new owner's own draws, and its own time since it first opened a line for the agent, count. The previous owner's qualifying repayments do not speed it up, and the previous owner's late repayments do not hold it back.
 - If an earlier line holder of the agent has been marked not repaid on time on another agent, this agent can only use the bond lane (N-1).
 - If the previous owner's bond is still in the bond contract, the new owner can deposit its own bond, which refunds the previous one in the same transaction. The deposit works only while no draw is outstanding on the agent and the agent has not been marked; otherwise `bond.deposit` reverts with `LoanOpen` or `AgentDefaulted`. Or the new owner can wait until the previous bond is released and then apply for a line without a bond.
 
@@ -164,7 +164,7 @@ The agent's repayment record stays with the agent. Looking up an address with `c
 | Transfer | BAS keeper | The agent NFT has a new owner and no draw is outstanding |
 | Freeze | Multisig | See [Pause and governance](#pause-and-governance) |
 
-When a line closes, the agent's repayment record and the date of its first line are kept. To get a line again, start from the eligibility check: you need a new consent and a new invite. The line you get then follows [How the tier is chosen](#how-the-tier-is-chosen). If the closed line had a bond, see [Bonds](#bonds) for when it comes back.
+When a line closes, the agent's repayment record and the date of its first line are kept. To get a line again, start from the eligibility check: you need a new consent and a new invite. An owner can open a line for the same agent once per weekly budget period, so a line that closes in the period it was opened in can be reopened from the next period on; see [Weekly budgets](#weekly-budgets). The line you get then follows [How the tier is chosen](#how-the-tier-is-chosen). If the closed line had a bond, see [Bonds](#bonds) for when it comes back.
 
 ## Bonds
 
@@ -196,6 +196,8 @@ A first line here is any line opened with `treasury.firstLine`, not only an agen
 - When the budget for lines without a bond cannot cover the line and no bond of the owner's is in place, they return `TRUST_FULL`. If the owner's bond is in place, the line opens on the bond lane instead.
 - Both responses include `retry_at`, the earliest time the next period can start.
 - A raise that does not fit in the raise budget waits for the next period. `check` then shows `raise_progress.blocked_by_budget: true` and when the budget resets.
+
+An owner can open a line for the same agent only once per period. A budget is spent when a line opens and is not given back when the line closes, so without this rule one owner could use up the week's budget by opening a line, leaving and opening it again. If you apply again for an agent in the period in which you already opened a line for it, `eligibility` and `line` return `LINE_OPENED_THIS_EPOCH` with `retry_at`. A line opened in an earlier period can be reopened right away. The BAS backend enforces this rule when it reviews an application; it is not in the contract.
 
 [`GET /pool`](./api.md#get-pool) returns each budget's cap and the room left in this period.
 
@@ -251,6 +253,7 @@ Every way to get a line needs these.
 | C-7 | The treasury has enough free backing for the line. | `TREASURY_FULL` |
 | C-8 | This week's first-line budget has room for the line. | `EPOCH_FULL` |
 | C-13 | Neither the agent nor the owner is on the BAS block list. | `BLOCKED` |
+| C-14 | The owner has not already opened a line for this agent in the current 7-day budget period. See [Weekly budgets](#weekly-budgets). | `LINE_OPENED_THIS_EPOCH` |
 
 C-7 and C-8 use the amount of the line chosen for you. If the agent can only use a bond, they are checked with 5 U before you are asked to deposit, so you are not asked for a bond in a week whose budget is already used.
 

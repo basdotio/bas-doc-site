@@ -165,7 +165,7 @@ The seven credit tools, in the order an owner uses them:
 - `request_borrow`, `request_repay`, `request_delegate` and `request_leave` change nothing by themselves, but they return transactions that move funds or change who controls the line, so they are not marked read-only.
 - A draw or a leave can be sent by the owner or its delegate. Only the owner can set or remove the delegate. A repayment can be sent by anyone.
 - `request_delegate` takes exactly one of `delegate` and `clear: true`, and refuses the zero address as `delegate`. A delegate can draw and leave, but cannot sign the consent or set a delegate, and it lapses when the agent NFT changes hands.
-- Leaving needs no draw outstanding (`LOAN_OPEN` otherwise) and can't be undone: the whole line goes back to the sponsor, and using BAS Credit again takes a new application. The repayment record stays. The leave's gas limit is 600,000, because leaving notifies the treasury and reverts with `HookStarved` below about 412,000.
+- Leaving needs no draw outstanding (`LOAN_OPEN` otherwise) and can't be undone: the whole line goes back to the sponsor, and using BAS Credit again takes a new application. If the line was opened in the current weekly budget period, a new line for the same agent has to wait for the next period (`LINE_OPENED_THIS_EPOCH`). The repayment record stays. The leave's gas limit is 600,000, because leaving notifies the treasury and reverts with `HookStarved` below about 412,000.
 - A rejection comes back with `ok: false`, a `reason`, a `next_step` and a message. The reasons are listed in [Reason codes](./api.md#reason-codes).
 
 ### Due and past-due reminders

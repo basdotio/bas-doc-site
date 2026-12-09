@@ -179,11 +179,11 @@ Amounts without a suffix are in $U smallest units (18 decimals). Fields ending i
 | `repayment.past_due` | `true` when at least one outstanding draw is past its due time. |
 | `repayment.amount_due_usd` | What repaying every outstanding draw now would cost, principal plus fee. `"0"` when nothing is outstanding. |
 | `repayment.next_defaultable_at` | The earliest time after which an outstanding draw can be marked not repaid on time: its due time plus the 3-day grace period. `null` when nothing is outstanding. |
-| `raise_progress` | Progress toward the next line size. Present only for a treasury line below 25 U, otherwise `null`. |
+| `raise_progress` | Progress toward the next line size. Present only for a treasury line below 25 U, otherwise `null`. It counts only the draws of the owner who holds the line now, so after the agent NFT has changed hands it can differ from the lifetime counts in `repayment`. |
 | `raise_progress.next_line_usd` | The next line size. |
 | `raise_progress.qualified_needed` | Qualifying repayments still needed. |
-| `raise_progress.days_needed`, `raise_progress.seconds_needed` | Time left until the agent has held a line long enough to be raised, rounded up to whole days, and in seconds. |
-| `raise_progress.blocked_by_late` | `true` when a late repayment means this agent can no longer be raised. |
+| `raise_progress.days_needed`, `raise_progress.seconds_needed` | Time left until the line's owner has had a line for this agent long enough for a raise, rounded up to whole days, and in seconds. |
+| `raise_progress.blocked_by_late` | `true` when a late repayment by the line's owner means this line can no longer be raised, or while a draw on the agent is past its due time. |
 | `raise_progress.blocked_by_budget`, `raise_progress.budget_resets_at` | `true` when this period's raise budget is too low for this raise, so the keeper waits even if every other condition is met; `budget_resets_at` is then when the next period can start. It is a network-wide limit, not about this agent. `null` when BAS could not read the chain. |
 | `bond` | The agent's most recent bond, `null` if it never had one. The example above is a line without a bond. |
 | `bond.status` | `active` while held, `released` once returned, `slashed` once forfeited after a draw was marked not repaid on time. |

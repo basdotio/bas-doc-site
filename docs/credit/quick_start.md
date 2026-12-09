@@ -133,6 +133,7 @@ Common rejections:
 - `ALREADY_LINED`: the agent already has a line. Go to [step 5](#5-draw-on-the-line).
 - `OWNER_HAS_LINE`: the owner already has another line or an unused invitation. An owner has one at a time.
 - `EPOCH_FULL` or `TRUST_FULL`: this week's budget for new lines, or for bond-free lines, is used up. `jq '.data.retry_at' eligibility.json` gives the time to try again.
+- `LINE_OPENED_THIS_EPOCH`: you already opened a line for this agent in the current weekly budget period, and it has since closed. An owner opens a line for the same agent once per period; `retry_at` is when the next one starts.
 - `AGENT_NOT_FOUND`: there is no such `agentId` in the registry. Check `AGENT_ID`.
 - `POOL_PAUSED`, `RATE_LIMITED` or `CREDIT_UNAVAILABLE`: try again later.
 
@@ -449,7 +450,7 @@ The name lookup lists the agents linked to the address that holds that Agent ID:
 
 ## 8. Leave and get your bond back (optional)
 
-Leaving ends the line: the whole line goes back to the treasury. It needs no outstanding draw, and the owner or the delegate can send it. You can't undo it: to use BAS Credit again, you apply from step 1 with a new consent and a new invitation. A line with no draw or repayment for 30 days is reclaimed anyway, so you don't have to leave. Your repayment record and first-line date stay if you apply again later.
+Leaving ends the line: the whole line goes back to the treasury. It needs no outstanding draw, and the owner or the delegate can send it. You can't undo it: to use BAS Credit again, you apply from step 1 with a new consent and a new invitation. If you opened this line in the current weekly budget period, a new line for the same agent has to wait for the next period (`LINE_OPENED_THIS_EPOCH`). A line with no draw or repayment for 30 days is reclaimed anyway, so you don't have to leave. Your repayment record and first-line date stay if you apply again later.
 
 Get the unsigned `pool.leave` transaction:
 
