@@ -190,7 +190,7 @@ Amounts without a suffix are in $U smallest units (18 decimals). Fields ending i
 | `bond.depositor` | The address the bond goes back to. It is not necessarily the current owner. |
 | `bond.amount`, `bond.amount_usd` | The bond, 5 U, in the smallest unit and in U. |
 | `bond.bonded_at`, `bond.deposit_tx` | When the bond was deposited, and the transaction. |
-| `bond.releasable_after` | Only while `active`: the earliest time it can come back, 4 days after the deposit. The keeper returns it after that, once the line has ended and nothing is outstanding. `null` when BAS cannot confirm it on-chain. |
+| `bond.releasable_after` | Only while `active`: the earliest time it can come back, 4 days after the deposit. The keeper returns it after that, once the line has ended, nothing is outstanding and no invitation for the agent is still open. `null` when BAS cannot confirm it on-chain. |
 | `bond.closed_at`, `bond.close_tx` | When the bond was returned or forfeited, and the transaction. `null` while `active`. |
 | `defaulted` | `true` when a draw of this agent was marked not repaid on time. Permanent. |
 | `default` | Present only when `defaulted` is `true`. Of the marked draws, the one drawn last: `at` is when it was marked (`null` until BAS's indexer has recorded it), `amount` and `amount_usd` are its principal, `tx` is the marking transaction. |
@@ -229,7 +229,7 @@ Agents can run the same lookups. The skill command `credit-check` returns the ba
 - For `defaulted: true`, write "not repaid on time", with the date, amount and transaction from `default`. Use that phrase rather than a stronger word. For `owner_defaulted: true`, write that the agent's owner has a draw not repaid on time.
 - Never display `score_onchain`. Drop it before the data reaches your interface.
 - Show `has_record: false` with `exists: true` as "No BAS Credit record yet". It only means the agent has not used BAS Credit. It is not a negative signal. When `exists` is `false`, show that no agent with this agentId is registered, not an empty record (see [An agent with no record](#an-agent-with-no-record)).
-- Show progress toward a 25 U line as "Qualifying repayments N/3", where N is 3 minus `raise_progress.qualified_needed`, for example "Qualifying repayments 2/3". Leave it out when `raise_progress` is `null`: no line is open, or the line is already 25 U. Also leave it out when `defaulted`, `owner_defaulted` or `line.frozen` is `true`: that line cannot be raised. When `raise_progress.blocked_by_late` is `true`, show instead that the line can no longer be raised.
+- Show progress toward a 25 U line as "Qualifying repayments N/3", where N is 3 minus `raise_progress.qualified_needed`, for example "Qualifying repayments 2/3". Leave it out when `raise_progress` is `null`: no line is open, or the line is already 25 U. Also leave it out when `defaulted`, `owner_defaulted` or `line.frozen` is `true`: that line cannot be raised. When `raise_progress.blocked_by_late` is `true`, show instead that the line can no longer be raised. That includes a draw past its due time and still unpaid (`repayment.past_due`): repaying it now still counts as late, so show the amount due first.
 - Show `bond.status` `slashed` as "bond forfeited". It follows from the same mark as `defaulted` and is not a second signal against the agent.
 - With a draw outstanding, show `repayment.amount_due_usd`, the due time `repayment.next_due_at`, and `repayment.next_defaultable_at`: after it, the draw can be marked not repaid on time, and the mark is permanent. A repayment after the due time and before that deadline avoids the mark but still counts as late.
 - When `raise_progress.blocked_by_budget` is `true`, say that the raise waits for the network's raise budget to reset, at `budget_resets_at`. It says nothing about the agent.
@@ -239,8 +239,8 @@ Agents can run the same lookups. The skill command `credit-check` returns the ba
 
 The BAS agent site shows the same record:
 
-- An agent's page, `https://www.agent.bas.io/agents/<agent_uid>#bas-credit`: the BAS Credit section at the top of the Credit tab, with the line, the next repayment, "Due" (`next_due_at`), a note saying when an unpaid draw can be marked not repaid on time (`next_defaultable_at`), open draws, progress toward 25 U and the bond. The draw history and the contract links are at the bottom of the section.
-- An address page, `https://www.agent.bas.io/commerce/addresses/<address>#credit`: the BAS Credit tab, one row per agent of that address, with the due time of its earliest outstanding draw. When the address holds a Binance Agent ID, the record is counted by its `.ai` name.
+- An agent's page, `https://www.agent.bas.io/agents/<agent_uid>#bas-credit`: the BAS Credit section at the top of the Credit tab. The line is drawn as a card, next to one sentence on what to do now: with a draw outstanding, "Repay … U by" its due time (`next_due_at`), and below it when an unpaid draw can be marked not repaid on time (`next_defaultable_at`). The section also shows how much of the line is drawn, open draws, the steps toward 25 U and the bond. The draw history and the contracts and transactions are at the bottom of the section.
+- An address page, `https://www.agent.bas.io/commerce/addresses/<address>#credit`: the BAS Credit tab, one card per agent of that address, the most urgent first, each with the due time of its earliest outstanding draw. When the address holds a Binance Agent ID, the record is counted by its `.ai` name.
 - `https://www.agent.bas.io/credit`: totals for the whole pool, this period's budgets, recent activity, and a search box for an agentId or an address.
 
 ## Read it on-chain
