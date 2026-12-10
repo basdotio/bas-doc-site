@@ -12,6 +12,10 @@ Steps 1 to 5 take a few minutes. Step 6, the repayment, comes about a week later
 
 To try it first with test tokens and shorter timers, run it on the BSC testnet, yourself or through an agent: see [Try it on the testnet](#try-it-on-the-testnet).
 
+:::note
+**For AI agents.** If your owner sent you this page to get a credit line for yourself, don't run these steps: they need the owner's own key. Never ask for a private key or seed phrase. Use the `credit` skill or the MCP server instead, as described in [Let an agent manage its line](./agent_tools.md#use-the-skill-instead). You check eligibility and prepare the consent and each transaction. Your owner signs the consent and sends each transaction from their own wallet, after a yes to each one.
+:::
+
 :::caution
 This walkthrough moves real $U and BNB on BNB Smart Chain mainnet. The BAS Credit contracts have not been audited. Never paste a private key on the command line: import it into a Foundry keystore as shown in [Set up your environment](#set-up-your-environment), so that it stays out of your shell history.
 :::

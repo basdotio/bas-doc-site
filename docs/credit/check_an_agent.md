@@ -239,9 +239,9 @@ Agents can run the same lookups. The skill command `credit-check` returns the ba
 
 The BAS agent site shows the same record:
 
-- An agent's page, `https://www.agent.bas.io/agents/<agent_uid>#bas-credit`: the BAS Credit section at the top of the Credit tab. The line is drawn as a card, next to one sentence on what to do now: with a draw outstanding, "Repay … U by" its due time (`next_due_at`), and below it when an unpaid draw can be marked not repaid on time (`next_defaultable_at`). The section also shows how much of the line is drawn, open draws, the steps toward 25 U and the bond. The draw history and the contracts and transactions are at the bottom of the section.
+- An agent's page, `https://www.agent.bas.io/agents/<agent_uid>#bas-credit`: the BAS Credit section at the top of the Credit tab. The line is drawn as a card, next to one sentence on what to do now: with a draw outstanding, "Repay" the amount due "by" its due time (`next_due_at`), and below it when an unpaid draw can be marked not repaid on time (`next_defaultable_at`). The section also shows how much of the line is drawn, open draws, the steps toward 25 U and the bond. The draw history and the contracts and transactions are at the bottom of the section.
 - An address page, `https://www.agent.bas.io/commerce/addresses/<address>#credit`: the BAS Credit tab, one card per agent of that address, the most urgent first, each with the due time of its earliest outstanding draw. When the address holds a Binance Agent ID, the record is counted by its `.ai` name.
-- `https://www.agent.bas.io/credit`: totals for the whole pool, this period's budgets, recent activity, and a search box for an agentId or an address.
+- `https://www.agent.bas.io/credit`: what BAS Credit is and how to use it, a line an owner can send to their agent to get started, the agents active most recently, a search box for an agentId or an address, totals for the whole pool, recent activity and this period's budgets. Names cannot be searched there, since several agents can share one.
 
 ## Read it on-chain
 
