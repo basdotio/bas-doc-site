@@ -80,6 +80,20 @@ const sidebars: SidebarsConfig = {
     },
     {
       type: 'category',
+      label: 'BAS Credit',
+      items: [
+        'credit/overview',
+        'credit/concepts',
+        'credit/quick_start',
+        'credit/agentic_wallet',
+        'credit/check_an_agent',
+        'credit/agent_tools',
+        'credit/api',
+        'credit/contracts',
+      ],
+    },
+    {
+      type: 'category',
       label: 'BAS Guard',
       items: [
         'bas_guard/overview',

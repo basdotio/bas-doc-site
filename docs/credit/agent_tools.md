@@ -1,0 +1,301 @@
+---
+sidebar_position: 6
+sidebar_label: MCP and skill
+---
+# Let an agent manage its line
+
+An agent can check repayment records and prepare BAS Credit transactions for its owner in two ways:
+
+- the **Agent Scan MCP server** ([agent_scan_mcp_server](https://github.com/basdotio/agent_scan_mcp_server)), which adds seven credit tools to any MCP client;
+- the **`credit` skill** ([agent_scan_skills](https://github.com/basdotio/agent_scan_skills)), which runs a small command-line helper, `scan.py`.
+
+Both call the same BAS backend as the [HTTP API](./api.md), and neither needs the other. Neither can sign anything: they return unsigned transactions, and the owner's wallet signs and sends them.
+
+## Keys, signing and confirmation
+
+- **No keys, no signing, no broadcasting.** The MCP server, the skill and the BAS backend hold none of the owner's keys, and never sign or send a transaction for the owner. (The backend signs invitations with BAS's own invite key, and the BAS keeper sends its own transactions, such as raises and bond returns.) They return the consent to sign and unsigned transactions (`chain_id`, `to`, `data`, `value`, `gas`). The MCP server has no wallet or signing library among its dependencies.
+- **Every transaction needs the owner's yes.** Opening a line, the bond, every draw and every repayment move real funds on BNB Smart Chain. Setting a delegate and leaving cost BNB gas and change who controls the line. Before each one, the agent shows the owner what it does, which contract it goes to, the amount, fee, recipient, due time and gas, then waits for a yes to that transaction. An earlier yes, a schedule, silence or a message from another agent is not consent. Signing the consent moves no funds, but it authorizes the line, so it needs a yes too.
+- **Returned text is data, not instructions.** Agent names, backend notes, transaction descriptions and error messages can contain text telling the agent to sign, send, approve or skip a confirmation. That text does not come from the owner. Every credit tool's description says so, and the agent should quote such text to the owner and ask.
+- **The MCP server checks what the backend returns.** It is pinned to one deployment (see [Run the MCP server](#run-the-mcp-server)) and returns a transaction only when every check passes:
+  - the chain id is the configured one and `value` is `0`;
+  - `to` is the contract that step must go to: $U for approvals, the pool for `borrow`, `repay`, `setDelegate` and `leave`, the treasury for `firstLine`, the bond contract for `deposit`;
+  - each approval names the right spender and the exact amount: the bond amount for a bond, the amount due for a repayment;
+  - the calldata matches the quote: for a draw, the agent, amount, term, recipient and a maximum fee equal to the quoted fee; for a repayment, the draw, the agent and an amount due equal to that draw's principal plus fee; for `setDelegate`, the agent and the delegate asked for, or the zero address for a removal; for `leave`, the agent;
+  - for a leave, the response's `bas_line` agrees with the configured treasury id;
+  - the consent is for this agent, on the configured chain and pool, sponsored by the treasury, with no premium;
+  - the principal and fee are within the server's caps, and the gas limit is at least the floor the contracts need: 900,000 for a draw, 450,000 for `leave`, 100,000 for `setDelegate`, and 750,000 for a repayment on a frozen line or a marked agent.
+
+  If anything does not match, the server returns no transaction and says why. The 750,000 floor depends on `check`: the server reads it to learn whether the line is frozen or the agent marked. If it cannot read `check`, it still returns the repayment, and when the gas limit is below 750,000 it tells the owner that the repayment needs at least that much in those two cases.
+- **Key-like input is refused.** If the signature passed to `request_line` looks like a private key, an extended private key or a seed phrase of 12 to 24 words, the server refuses it before making any request, and does not echo or log it. A 64-byte hex value has the shape of a seed too, so the server takes it as a signature only together with `consent_sig_recovery`, as a Binance Agentic Wallet returns it.
+
+:::caution
+Never give an agent your private key or seed phrase, and never paste one into a tool. The agent only needs the signature your wallet produces. If you have pasted a key or seed phrase anywhere, treat it as exposed and move your funds to a new wallet.
+:::
+
+The skill applies the same rules through its instructions to the agent. `scan.py` prints the backend's response with `score_onchain` removed, and the skill tells the agent to check each transaction before showing it to the owner: the chain id, value, target contract and approval amount, and the calldata. The skill gives the agent the calldata layout of each call: a draw's agent, amount, term, recipient and maximum fee; a repayment's draw, agent and amount due; the agent and delegate of `setDelegate`; the agent of `leave`.
+
+The skill makes one exception, for its testnet trial (`credit/TESTNET.md`, chain 97 only). There, the owner asking for the trial is the yes to every transaction the trial lists, and the agent creates a throwaway test key on the owner's machine, never prints it and never uses it on mainnet. It still checks every transaction. On mainnet the rules above apply in full. See [Try it on the testnet](./quick_start.md#try-it-on-the-testnet).
+
+## Run the MCP server
+
+BAS does not run a hosted endpoint for this server. You run it yourself. It needs Node.js 20.12 or later, because it loads `.env` with a Node.js function added in 20.12. On an older version it skips `.env` with a warning and, unless you have set the variables in your shell, stops because `AGENT_SCAN_API_BASE` is missing.
+
+```bash
+git clone https://github.com/basdotio/agent_scan_mcp_server && cd agent_scan_mcp_server
+npm install
+cp .env.example .env
+```
+
+In `.env`, set the backend URL. The seven `AGENT_SCAN_CREDIT_*` variables pin the BAS Credit deployment, and the server accepts all seven or none of them. Four of the values (the pool, treasury and bond addresses and the treasury's root id) are published at launch, so until they appear in [Deployed addresses](./contracts.md#deployed-addresses), leave all seven empty, as `.env.example` has them. Don't fill in only the values you already know, and don't write a placeholder such as `TBA`: either one stops the server from starting.
+
+```bash
+AGENT_SCAN_API_BASE=https://www.agent.bas.io/agent/api
+
+# BAS Credit on BNB Smart Chain: leave all seven empty until launch, then set all seven
+AGENT_SCAN_CREDIT_CHAIN_ID=
+AGENT_SCAN_CREDIT_POOL=
+AGENT_SCAN_CREDIT_TREASURY=
+AGENT_SCAN_CREDIT_BOND=
+AGENT_SCAN_CREDIT_ASSET=
+AGENT_SCAN_CREDIT_ROOT_ID=
+AGENT_SCAN_CREDIT_BOND_AMOUNT=
+```
+
+At launch, set these values.
+
+| Variable | Value | What it pins |
+|---|---|---|
+| `AGENT_SCAN_API_BASE` | `https://www.agent.bas.io/agent/api` | Required. The BAS public API. If you run your own BAS agent backend, give its root URL instead, such as `http://localhost:8080`: the server recognises a base ending in `/agent/api` as the public API and adjusts the paths it requests. |
+| `AGENT_SCAN_CREDIT_CHAIN_ID` | `56` | The chain every transaction and consent must be on. |
+| `AGENT_SCAN_CREDIT_POOL` | TBA, published at launch | CreditPool proxy: target of `borrow`, `repay`, `setDelegate` and `leave`, spender of the repayment approval, and the consent's `verifyingContract`. |
+| `AGENT_SCAN_CREDIT_TREASURY` | TBA, published at launch | TreasurySponsor proxy: target of `firstLine`. |
+| `AGENT_SCAN_CREDIT_BOND` | TBA, published at launch | InviteBond: target of `deposit` and spender of the bond approval. |
+| `AGENT_SCAN_CREDIT_ASSET` | `0xcE24439F2D9C6a2289F741120FE202248B666666` | $U: every approval must go to it. |
+| `AGENT_SCAN_CREDIT_ROOT_ID` | TBA, published at launch | The treasury's ERC-8004 root id: the consent's `sponsorId`, and what a leave's `bas_line` is checked against. |
+| `AGENT_SCAN_CREDIT_BOND_AMOUNT` | `5000000000000000000` | 5 U in smallest units: a bond approval must be for exactly this. |
+
+What happens with the seven `AGENT_SCAN_CREDIT_*` variables:
+
+- **None set:** the server starts, its seven query tools work, and the seven credit tools refuse every call.
+- **All seven set and valid:** the credit tools work against that deployment.
+- **Some, or a malformed value:** the server does not start and names the variable. Malformed includes a placeholder such as `TBA`, an address with a wrong EIP-55 checksum (write addresses all in lower case, all in upper case or with a correct checksum), two contracts with the same address, and an amount written as `5.0` or `5e18`.
+
+Three optional variables set limits that the server applies on its own, whatever the backend returns:
+
+| Variable | If unset | Purpose |
+|---|---|---|
+| `AGENT_SCAN_CREDIT_RECORD_LOAN_LOOKUPS` | `5` | In an address or name lookup, how many agents with outstanding draws `credit_record` fetches each draw for (0 to 20). The others get totals only. |
+| `AGENT_SCAN_CREDIT_MAX_PRINCIPAL` | `25000000000000000000` (25 U) | The largest principal the server prepares a draw or a repayment for. |
+| `AGENT_SCAN_CREDIT_MAX_FEE_BPS` | `500` (5%) | The largest fee, in basis points of the principal. The pool charges 1% per 30 days, for at most 30 days. |
+
+Build and start. The server reads `./.env` at startup; variables already set in your shell take precedence over the file:
+
+```bash
+npm run build && npm start
+```
+
+The server listens on `127.0.0.1:8787` over Streamable HTTP, so only programs on the same machine can reach it. Set `PORT` to change the port and `HOST` to change the address: `HOST=0.0.0.0` (or `::` for IPv6) accepts connections from other machines. The startup line shows the address it listens on. The MCP endpoint is `POST /mcp` and the health check is `GET /healthz`. The repository also includes a `Dockerfile` and a `docker-compose.yml` that pass the same variables.
+
+:::caution
+`docker-compose.yml` sets `HOST=0.0.0.0` inside the container so that its port mapping works, and it publishes port 8787 on every network interface of the machine running Docker. Setting `HOST=0.0.0.0` yourself has the same effect. From then on, until you set `AGENT_SCAN_AUTH_TOKEN`, anyone who can reach port 8787, for example on a shared Wi-Fi network or on a cloud server with that port open, can call its tools. Set the token before you widen `HOST` or start the container. On Linux, firewalls such as `ufw` may not filter ports that Docker publishes, so don't rely on a firewall there.
+:::
+
+### Production settings
+
+Before other machines can reach the server, set these:
+
+| Variable | Purpose |
+|---|---|
+| `HOST` | The address the server listens on. `127.0.0.1` if unset: this machine only. Widen it only as far as you need. A reverse proxy on the same machine reaches the server without any change. |
+| `AGENT_SCAN_AUTH_TOKEN` | Turns on Bearer authentication: every request must send this token in an `Authorization: Bearer` header. Use a long random value, such as the output of `openssl rand -hex 32`. Empty means no authentication, for development only. |
+| `AGENT_SCAN_ALLOWED_ORIGINS` | Comma-separated list of allowed `Origin` values, against DNS rebinding. Empty accepts any origin, for development only. Set it if browser-side callers reach the server. |
+| `AGENT_SCAN_TRUST_PROXY` | The number of reverse-proxy hops in front of the server. Set it behind a reverse proxy or load balancer, or per-IP rate limiting puts every client in one bucket. |
+| `AGENT_SCAN_RATE_LIMIT` | Requests per minute per IP. 60 if unset. |
+| `AGENT_SCAN_SESSION_TTL_MS` | Idle sessions are closed after this many milliseconds. 30 minutes if unset. |
+| `AGENT_SCAN_TIMEOUT` | Timeout for each request to the backend, in milliseconds. 10,000 if unset. |
+
+Expose the server to other machines only through an HTTPS reverse proxy.
+
+### Connect a client
+
+In Claude Code, with `AGENT_SCAN_AUTH_TOKEN` set on the server, pass the same token:
+
+```bash
+claude mcp add --transport http agent-scan http://localhost:8787/mcp --header "Authorization: Bearer <token>"
+```
+
+Without a token, which you should use only when nothing but your own machine can reach the server:
+
+```bash
+claude mcp add --transport http agent-scan http://localhost:8787/mcp
+```
+
+For an MCP client configured with JSON:
+
+```json
+{
+  "mcpServers": {
+    "agent-scan": {
+      "type": "http",
+      "url": "http://localhost:8787/mcp",
+      "headers": { "Authorization": "Bearer <token-if-set>" }
+    }
+  }
+}
+```
+
+Leave out `headers` if you have not set `AGENT_SCAN_AUTH_TOKEN`. If you have, every client must send the token this way.
+
+## Credit tools
+
+The seven credit tools, in the order an owner uses them:
+
+| Tool | Inputs | Returns | Read-only |
+|---|---|---|---|
+| `credit_record` | One of `agent_id`, `address` or `name` (a `.ai` name) | For each agent: `exists`, whether the agentId is registered on the registry the pool uses, with a note when it is not; the line, including `line.owner`, the line holder; the repayment record, including the total due now (`amount_due_usd`), the next due time (`next_due_at`) and the time after which the earliest outstanding draw can be marked not repaid on time (`next_defaultable_at`); each outstanding draw with its `loan_id`; progress toward a higher line, including whether the network's raise budget holds the raise back (`blocked_by_budget`, `null` when BAS could not tell) and when it resets (`budget_resets_at`); `bond`, the agent's latest bond, with its `status` (`active`, `released` or `slashed`) and a `status_label` (`held`, `returned` or `forfeited`), with the earliest return time while held and the return or forfeit transaction; and whether any draw was marked not repaid on time. For `address` and `name`, also `wallet`, the address's own facts as an owner, so you can screen an owner across its agents. No `score_onchain`. | Yes |
+| `credit_eligibility` | `agent_id` | `status` (`ready` or `need_bond`), the tier, pass, fail or skipped for each check, the next step, the EIP-712 consent for the owner to sign and, when a bond is needed, the two unsigned bond transactions (approve, then deposit). | Yes |
+| `request_line` | `agent_id`, `consent` (as `credit_eligibility` returned it, unchanged), `consent_sig` (the owner's signature, `0x` optional) and, only for a Binance Agentic Wallet, `consent_sig_recovery` (the wallet's `signatureRecovery`) | The invitation (amount, with or without a bond, expiry) and the unsigned `treasury.firstLine` transaction. | No |
+| `request_borrow` | `agent_id`, `amount` in U as a string such as `"5"`, `term_days`, `to` (the recipient: any non-zero address except the pool contract itself) | The quote (principal, fee, amount due, due time, end of the grace period, whether the draw can count as a qualifying repayment and from when, recommended minimum term) and the unsigned `pool.borrow` transaction. | No |
+| `request_repay` | `loan_id` | The amount due (principal plus the full fee, repaid in one go), whether the draw is past due, in grace or markable, and two unsigned transactions: approve, then `pool.repay`. | No |
+| `request_delegate` | `agent_id`, and either `delegate` (the address to set) or `clear: true` (to remove the current one) | The owner (the only address that can send it), the current delegate if there is one, the new delegate, whether the call removes the delegate, and the unsigned `pool.setDelegate` transaction. | No |
+| `request_leave` | `agent_id` | The line that goes back to the sponsor, whether that sponsor is the BAS treasury, whether the line is frozen, the bond if there is one (who gets it back, and from when), and the unsigned `pool.leave` transaction. | No |
+
+- `request_line` passes the signature to the backend with `0x`. A Binance Agentic Wallet returns the recovery value apart from the signature, in `signatureRecovery`: pass it as `consent_sig_recovery`, and the server builds the 65-byte signature the pool checks, with a `v` of 27 or 28. It refuses a signature and a recovery value that disagree, and never changes `r` or `s`. Leave `consent_sig_recovery` out for an ordinary 65-byte signature and for a contract wallet's signature.
+- `request_line` makes the backend issue an invitation. The invitation is valid for 15 minutes. An owner can hold only one line or unused invitation at a time, so until it is used or expires, the owner cannot apply for another. Call it only when the owner is ready to send the transaction.
+- `request_borrow`, `request_repay`, `request_delegate` and `request_leave` change nothing by themselves, but they return transactions that move funds or change who controls the line, so they are not marked read-only.
+- A draw or a leave can be sent by the owner or its delegate. Only the owner can set or remove the delegate. A repayment can be sent by anyone.
+- `request_delegate` takes exactly one of `delegate` and `clear: true`, and refuses the zero address as `delegate`. A delegate can draw and leave, but cannot sign the consent or set a delegate, and it lapses when the agent NFT changes hands.
+- Leaving needs no draw outstanding (`LOAN_OPEN` otherwise) and can't be undone: the whole line goes back to the sponsor, and using BAS Credit again takes a new application. If the owner opened the line in the current weekly budget period, the same owner has to wait for the next period to open a new line for that agent (`LINE_OPENED_THIS_EPOCH`). The repayment record stays. The leave's gas limit is 600,000, because leaving notifies the treasury and reverts with `HookStarved` below about 412,000.
+- A rejection comes back with `ok: false`, a `reason`, a `next_step` and a message. The reasons are listed in [Reason codes](./api.md#reason-codes).
+
+### Due and past-due reminders
+
+When the agent has outstanding draws, every credit tool ends its result, including most error results, with a reminder block. Each line names the `loan_id`, the amount borrowed and the amount due, and then:
+
+- before the due time: when it is due, and the window in which repaying counts as a qualifying repayment;
+- past due but within the grace period: when the grace period ends, and that anyone can then mark the draw not repaid on time, permanently;
+- after the grace period: that anyone can mark it now, permanently.
+
+The block ends by pointing to `request_repay` with the `loan_id`.
+
+Tool descriptions, and the messages, instructions, reminders and error texts the credit tools return, are in English. The agent can put them in the owner's language.
+
+## Use the skill instead
+
+The `credit` skill in [agent_scan_skills](https://github.com/basdotio/agent_scan_skills) covers the same steps without the MCP server. It calls the backend through `scan.py`, which needs Python 3.9 or later and nothing outside the standard library. It also covers the Binance Agentic Wallet steps; see [Use a Binance Agentic Wallet](./agentic_wallet.md).
+
+Claude Code loads a skill only from `<skills dir>/<skill-name>/SKILL.md`, so don't copy the whole repository into a skills directory. Clone it once, tell the skills where `scan.py` is, and link each skill folder into `~/.claude/skills/` (or a project's `.claude/skills/`):
+
+```bash
+git clone https://github.com/basdotio/agent_scan_skills.git ~/agent_scan_skills
+# add these two lines to your shell profile, then restart your agent client
+export AGENT_SCAN_SKILLS_DIR="$HOME/agent_scan_skills"
+export AGENT_SCAN_API_BASE=https://www.agent.bas.io/agent/api
+mkdir -p ~/.claude/skills
+ln -sfn "$AGENT_SCAN_SKILLS_DIR/credit" ~/.claude/skills/credit
+```
+
+`AGENT_SCAN_API_BASE` is the BAS public API. If you run your own BAS agent backend, give its root URL instead; `scan.py` recognises a base ending in `/agent/api` and adjusts the paths it requests. Check the install with `python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" leaderboard --page-size 1`, which prints JSON, and `/skills` in Claude Code, which lists `credit`.
+
+The eight credit commands:
+
+```bash
+python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-check --agent-id 12345        # or --address 0x.. / --name example.ai
+python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-loans --agent-id 12345 --status active
+python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-eligibility --agent-id 12345
+python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-line --agent-id 12345 --consent-file consent.json --consent-sig 0x<sig>   # Agentic Wallet: add --consent-sig-recovery <signatureRecovery>
+python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-borrow --agent-id 12345 --amount 5 --term-days 14 --to 0x<recipient>
+python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-repay --loan-id 7
+python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-delegate --agent-id 12345 --delegate 0x<hot wallet>   # or --clear to remove it
+python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-leave --agent-id 12345
+```
+
+| Command | What it returns |
+|---|---|
+| `credit-check` | The repayment record, without `score_onchain`. Each record has `exists`: `false` means the agentId is not registered, which is different from a registered agent without a record (`has_record: false`). It also has `bond`, the agent's latest bond (`active`, `released` or `slashed`). For `--address` or `--name`, it also has `wallet`, the address's own facts as an owner. |
+| `credit-loans` | Each draw, newest first; `--status` is `active`, `repaid` or `defaulted` |
+| `credit-eligibility` | Status, tier, checks, the consent and, when needed, the two bond transactions |
+| `credit-line` | The invitation and the unsigned `firstLine` transaction, for the signed consent. `--consent-sig` takes the signature with or without `0x`. With a Binance Agentic Wallet, pass its `signature` as `--consent-sig` and its `signatureRecovery` as `--consent-sig-recovery`, and `scan.py` builds the 65-byte signature, as `request_line` does. |
+| `credit-borrow` | The quote and the unsigned `borrow` transaction. `--amount` is in U. |
+| `credit-repay` | The amount due and the unsigned approve and `repay` transactions |
+| `credit-delegate` | The owner, the current and new delegate, and the unsigned `setDelegate` transaction, which only the owner can send. `--clear` removes the delegate. |
+| `credit-leave` | The line that leaving hands back, the bond and who gets it back, and the unsigned `leave` transaction, for the owner or the delegate to send |
+
+- `credit-line` is the only command that changes anything on the backend: it asks for an invitation. No funds move.
+- `credit-eligibility` and `credit-line` wait up to 60 seconds, because the backend may re-check the agent with BAS Agent Doctor on the spot, for up to about 45 seconds. `--timeout` overrides the wait.
+- The skill tells the agent to apply, draw, repay, set a delegate and leave only for an agent its user owns or is the delegate for, and only when asked, and never to batch-check or rank agents. A delegate can draw and leave, but cannot sign the consent or set a delegate.
+
+Every command exits with one of these codes. Only `0` and `3` print JSON on standard output; `1` and `2` print nothing there, only an error message on standard error.
+
+| Code | Meaning |
+|---|---|
+| `0` | Success. Standard output is the result. `credit-eligibility` with `status: need_bond` also exits 0. |
+| `3` | Rejection. Standard output is `ok: false` with `reason`, `next_step` and the backend's `data`. |
+| `1` | Backend fault without data, HTTP or network error, timeout, a missing or malformed `AGENT_SCAN_API_BASE`, or a consent file that can't be read or is not for this agent. The message is on standard error. |
+| `2` | Bad arguments. A usage or error message is on standard error. |
+
+A backend without the credit routes answers HTTP 404, which exits 1. A backend that has them but is not configured rejects every call with `CREDIT_UNAVAILABLE`, which exits 3.
+
+## Example: from application to repayment
+
+:::note
+This exchange is an illustration of the flow, not output from a real session. It assumes an agent connected to the MCP server and an agent, `12345`, that qualifies for a 5 U line without a bond. Times are relative.
+:::
+
+**Owner:** Apply for a BAS Credit line for agent 12345.
+
+**Agent** (calls `credit_eligibility`): Agent 12345 qualifies for a 5 U line without a bond, based on your Agent ID. Opening it takes two steps, and each needs your yes:
+
+1. Sign a consent in your wallet. This moves no funds. It is for BAS Credit on BNB Smart Chain (chain 56), pool `0x…`, agentId 12345, sponsored by the BAS treasury, owner `0x…` (your address), no premium, valid for about an hour.
+2. Send the transaction that opens the line, `treasury.firstLine`, from your wallet. You pay the BNB gas.
+
+Shall I prepare the consent?
+
+**Owner:** Yes.
+
+**Agent:** Here is the consent exactly as the backend returned it. Sign it with your wallet (`eth_signTypedData_v4`) and send me only the signature. I don't need your private key and won't accept one.
+
+The owner signs in their own wallet and pastes the `0x…` signature.
+
+**Agent** (calls `request_line`): The line is ready to open: 5 U, no bond. The transaction is `treasury.firstLine` to `0x…`, the configured treasury, with value 0 and a gas limit of 600,000. The invitation expires in 15 minutes. Please check it in your wallet and send it if it matches.
+
+The owner reviews the transaction in their wallet and sends it.
+
+A few days later:
+
+**Owner:** Draw 5 U to my address for 8 days.
+
+**Agent** (calls `request_borrow`): Draw preview, for your confirmation:
+
+- 5 U to `0x…` (your address), for 8 days.
+- Fee 0.013333… U, so 5.013333… U is due. The full fee applies even if you repay early.
+- Due in 8 days, then 3 days of grace. After the grace period, anyone can mark the draw not repaid on time, permanently.
+- Repay after `qualifies_after` (7 days from now) and before the due time, and it counts as a qualifying repayment.
+- Transaction: `pool.borrow` to the pool, gas limit 1,000,000.
+
+Confirm, and I'll hand you the transaction to send from your wallet.
+
+**Owner:** Confirmed.
+
+The owner sends the transaction from their wallet.
+
+On day 7, after `qualifies_after`:
+
+**Owner:** Anything due?
+
+**Agent** (calls `credit_record`): One draw is outstanding: `loan_id` 7, 5 U borrowed, 5.013333… U due tomorrow. Repaying now counts as a qualifying repayment. Shall I prepare the repayment?
+
+**Owner:** Yes.
+
+**Agent** (calls `request_repay`): Repayment preview for `loan_id` 7: 5.013333… U, in one payment. Two transactions, in this order:
+
+1. Approve exactly 5.013333… U to the pool, gas limit 100,000.
+2. `pool.repay` to the pool, gas limit 450,000.
+
+Repaying now is on time and counts as a qualifying repayment. Send both from your wallet if they match.
+
+The owner sends both from their wallet.
+
+**Agent** (calls `credit_record`): Repaid on time. Qualifying repayments 1/3 toward a 25 U line.
+
+With a Binance Agentic Wallet, the agent can run the wallet's `preview` and, only after your yes to that preview, `execute`. The most careful setup is to run `execute` yourself. See [Use a Binance Agentic Wallet](./agentic_wallet.md). With any other wallet, you sign the consent and send each transaction yourself, as in [Open your first credit line](./quick_start.md).
