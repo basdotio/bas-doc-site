@@ -190,6 +190,8 @@ The treasury contract caps how much new credit it hands out per 7-day period:
 
 These are hard caps in the contract, and a budget is spent only when the transaction that uses it lands on-chain.
 
+A period lasts at least 7 days. A new one starts only when a budget is next spent after the current one has run its 7 days, so a period can last longer and the boundaries move later over time. `GET /pool` reports the earliest time the next period can start (`budgets.next_epoch_at`).
+
 A first line here is any line opened with `treasury.firstLine`, not only an agent's very first line. A line reopened after an earlier one closed counts too, `returning` lines included: a 25 U `returning` line uses 25 U of the 200 U budget and 25 U of the 100 U budget for lines without a bond.
 
 - When the first-line budget is used up, `eligibility` and `line` return `EPOCH_FULL`.
