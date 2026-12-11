@@ -64,6 +64,7 @@ Treasury root `agentId`: 3066.
 
 - MockU has no value, and anyone can mint it with `mint(address,uint256)`.
 - The amounts, the fee and the bond match mainnet. The timers are shorter, the raise's internal check on the repayment history asks for less, and the timelock has no delay. See the [comparison table](./quick_start.md#try-it-on-the-testnet).
+- The testnet contracts are the version upgraded on December 4, 2026. They do not have the pre-deployment fixes of December 11, so the testnet does not reject a draw sent to the pool itself, an invite that expires more than 1 hour ahead, or identity 0 as a sponsor.
 - As on mainnet, the Identity Registry here is the one the pool reads agents from. It is not the testnet Identity Registry listed in [ERC-8004 Contracts](../erc8004/contracts.md).
 
 ## CreditPool
@@ -97,7 +98,7 @@ function getParams() external view returns (Params memory);
 - `borrow` draws on the line. The caller must be the agent's NFT owner or its delegate, otherwise it reverts with `NotController`. It reverts while the pool is paused.
   - `amount` must be within 5 to 25 U and no more than the line has available.
   - `term` is in seconds, from 1 to 30 days. The HTTP API takes whole days.
-  - `to` receives the $U. It does not have to be the owner.
+  - `to` receives the $U. It does not have to be the owner, but it must not be the zero address or the pool itself. A draw to the pool reverts with `InvalidParams`.
   - `maxFee` caps the fee. If the fee would be higher, the call reverts with `FeeTooHigh`. The HTTP API sets it to the quoted fee.
   - Before it pays out, the pool asks the treasury. The treasury says yes only when the current NFT holder is the line owner (`lineOwner`) and, on the bond lane, that owner's own bond is in place. On a line without a bond, a bond from another wallet blocks the draw. A refusal reverts with `BorrowBlockedByBacker`.
   - It needs a gas limit of at least about 875,000; send 1,000,000. Emits `Borrowed`.
@@ -268,6 +269,7 @@ function reclaim(uint256 id) external returns (uint256 amount);
 ```
 
 - `firstLine` opens a first line. Anyone can submit it; in practice the owner sends the transaction that `POST /line` returns. It needs two signatures: a BAS invite for this agent, this owner, this amount and this lane, valid for 15 minutes, and the owner's [consent](#consent-eip-712).
+  - The invite must not have expired, and its `expiry` must be no more than 1 hour ahead (`InviteExpired` otherwise). BAS signs invites for 15 minutes.
   - `amount` must be the first tier (5 U) or the second (25 U). The bond lane (`bonded`) opens 5 U only.
   - On the bond lane the consenting owner's own bond must be in place (`BondRequired`). Without a bond, a bond someone else posted on the agent blocks the line (`StaleBond`).
   - The owner must never have been marked (`OwnerDefaulted`), and the weekly budgets must have room (`EpochCapReached`, `TrustCapReached`).
@@ -276,7 +278,7 @@ function reclaim(uint256 id) external returns (uint256 amount);
 - `agentId` is the treasury's identity. It is the `sponsorId` in every consent.
 - `lineOwner(id)` is the owner who consented to the line. Draws on the line work only while this address holds the agent NFT, from the address itself or its delegate. After the line ends it still returns the last line owner, so read it together with `lens.available(id)` or the `line` of `creditReport`: it means something only while a line is open.
 - `lineBonded(id)` is `true` when the line was opened on the bond lane.
-- `eligibleForRaise(id)` says whether a raise to 25 U passes the record checks now: a treasury line above 0 and below 25 U; the agent never marked and not frozen; at least 3 qualifying repayments; 14 days since its first line; an internal check on repayment history, which is already met whenever these conditions are; and the current NFT holder is the line owner and has never been marked. A raise also needs room in the weekly raise budget and free treasury stake. The keeper also checks off-chain that the agent has never repaid late.
+- `eligibleForRaise(id)` says whether a raise to 25 U passes the record checks now: a treasury line above 0 and below 25 U; the agent never marked and not frozen; at least 3 qualifying repayments; 14 days since its first line; an internal check on repayment history, which on the usual path is already met by the time the other conditions hold and in rare cases holds a raise back by a day; and the current NFT holder is the line owner and has never been marked. A raise also needs room in the weekly raise budget and free treasury stake. The keeper also checks the line owner's own record off-chain: its own 3 qualifying repayments and 14 days since it first opened a line for the agent, no late repayment of its own on the agent, and no draw on the agent past its due time. See [Raises](./concepts.md#raises).
 - `reclaimableAt(id)` is when `reclaim` will succeed if nothing else happens: 30 days after the latest of the line's opening or raise, the last draw and the last repayment. It is 0 when there is nothing to reclaim or a draw is outstanding.
 - `epochRoom`, `trustRoom` and `raiseRoom` are what is left in the current weekly period for new first lines on both lanes, for first lines without a bond, and for raises. `GET /pool` reports the same values.
 - `epochCap`, `trustCap` and `raiseCap` are the three weekly caps those rooms are measured against. They sit outside `Rules`, so a `setRules` call cannot undo a cap the Safe has lowered. See [Parameters](#parameters).
@@ -489,6 +491,12 @@ Fee examples for a 5 U draw: 8 days, 0.013333… U; 14 days, 0.023333… U; 30 d
 | `MAX_PREMIUM_BPS` | 200 | Highest premium a consent can allow |
 | `MIN_HOLD` / `EARLY_EXIT_BPS` | 7 days / 50 | A depositor withdrawing within 7 days of a deposit pays 0.5% |
 
+**TreasurySponsor constants**
+
+| Constant | Value | Meaning |
+|---|---|---|
+| `MAX_INVITE_TTL` | 1 hour | Furthest ahead an invite's `expiry` can be. `firstLine` rejects an invite that expires later (`InviteExpired`). It is private, so it cannot be read on-chain. |
+
 Constants can change only through an upgrade.
 
 **TreasurySponsor `Rules`**
@@ -501,7 +509,7 @@ Constants can change only through an upgrade.
 | `epochLength` | 7 days | Length of a weekly budget period |
 | `minSeasoning` | 14 days | Time since the first line before a raise |
 | `minQualified` | 3 | Qualifying repayments before a raise |
-| `minScore` | — | Internal check on repayment history, already met whenever the other raise conditions are |
+| `minScore` | — | Internal check on repayment history. On the usual path it is already met by the time the other raise conditions hold; in rare cases it holds a raise back by a day |
 | `idleAfter` | 30 days | Time without a draw, repayment, opening or raise before a line can be reclaimed |
 
 **TreasurySponsor caps**, per weekly period
@@ -556,6 +564,7 @@ Calls that notify the treasury, such as `borrow`, `leave` and a repayment on a f
 | `InsufficientLiquidity` | The pool does not have enough cash. |
 | `UtilizationTooHigh` | The draw would take draws outstanding above `maxUtilizationBps` of pool assets. |
 | `FeeTooHigh` | The fee is above `maxFee`. Get a new quote. |
+| `InvalidParams` | The `to` of `borrow` is the pool itself. Send the draw to another address. |
 | `BorrowBlockedByBacker` | The treasury refused the draw: the NFT holder is not the line owner, or the bond rules are not met. |
 | `InsufficientBacking` | The sponsor's free stake cannot back the line or lock the fee. |
 | `HookStarved` | The gas limit is too low. Use the limits above. It is raised by the pool's linked library `PoolLib`, so it is not in `abi/CreditPool.json`; its selector is `0x76dfba58`. |
@@ -567,14 +576,14 @@ Calls that notify the treasury, such as `borrow`, `leave` and a repayment on a f
 | `LoanNotDue` | `markDefault` before the grace period is over. |
 | `BadConsent` | The consent does not match the chain: the NFT changed hands after the owner signed (the consent's `owner` is no longer `ownerOf(agentId)`), its `nonce` has already been used, another field is wrong, or the signature is not valid. Start again from `GET /eligibility` with the current owner. |
 | `ConsentExpired` | The consent's `deadline` has passed. |
-| `InvalidAgent` | The agent ID is 0, is the sponsor itself, or does not exist. |
+| `InvalidAgent` | The agent ID is 0, is the sponsor itself, or does not exist; or the sponsor ID is 0 (`sponsorId` in `vouchWithConsent`, `rootId` in `enrollRoot`). |
 
 **TreasurySponsor**
 
 | Error | Meaning |
 |---|---|
 | `AlreadyLined` | The agent already has a treasury line. |
-| `InviteExpired` | The 15 minutes have passed. Start again from `GET /eligibility` (step 1 of the quick start). |
+| `InviteExpired` | The 15 minutes have passed, or the invite's `expiry` is more than 1 hour ahead. Start again from `GET /eligibility` (step 1 of the quick start). |
 | `InviteUsed` | The invite has already opened a line. |
 | `NotInvited` | The invite does not recover to an allowed key: the invite key has been revoked, or the invite does not match the consent's `owner`, the amount or the lane it was signed for. Wait until the invite has expired, 15 minutes after `POST /line`, then start again from `GET /eligibility`. |
 | `BadAmount` | The amount is not an allowed tier for this lane. |
@@ -612,6 +621,7 @@ If the approval or the $U balance is short, the $U transfer inside `repay` or `d
 | The BAS invite key | Signs invites off-chain. | When a review passes |
 
 - Every parameter change and every upgrade waits 48 hours in the timelock, whether it tightens or loosens: `setParams`, `setRules` and `setCaps` included. The Safe can act at once only through the calls in the first row: `pause` and `unpause`, `lowerCaps`, `freeze`, `revokeInviter`, `revokeKeeper` and `retire`. The Safe is the timelock's only proposer and executor, and the timelock has no admin.
+- Neither the pool nor the treasury accepts the zero address as guardian: `setGuardian` reverts with `ZeroAddress` on the pool and `InvalidAddress` on the treasury.
 - Neither the invite key nor the keeper key can move funds.
 - `CreditPool` and `TreasurySponsor` sit behind OpenZeppelin transparent upgradeable proxies. Each upgrade may only append storage. The structs that the pool's `getAgent` and `getLoan` return may only gain fields at the end, and only fields of static types: no `string`, `bytes` or dynamic array. `InviteBond` and `CreditLens` cannot be upgraded and decode `getAgent` by the struct they were compiled against. One dynamic field changes how the whole return value is encoded, and they would revert on every read. The repository's layout check (`tools/check.py layout`) compares every field of `Agent` and `Loan` and rejects both an insertion and a dynamic append.
 - `InviteBond` has no owner and no admin and cannot be upgraded. `CreditLens` cannot be upgraded either.

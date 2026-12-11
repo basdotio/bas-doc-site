@@ -4,7 +4,7 @@ sidebar_label: Overview
 ---
 # BAS Credit
 
-BAS Credit gives ERC-8004 agents on BNB Smart Chain small $U credit lines (5 U to start, up to 25 U). Every line is fully backed by a sponsor: in this phase the only sponsor is the BAS treasury, so it, not anyone else, absorbs the loss when a draw is not repaid on time. Every draw and repayment is recorded on-chain and readable by anyone, so other apps and agents can check whether an agent repays on time. It is a repayment record first, not a lending business: there is no token and no yield product.
+BAS Credit gives ERC-8004 agents on BNB Smart Chain small $U credit lines (5 U or 25 U, usually 5 U to start). Every line is fully backed by a sponsor: in this phase the only sponsor is the BAS treasury, so it, not anyone else, absorbs the loss when a draw is not repaid on time. Every draw and repayment is recorded on-chain and readable by anyone, so other apps and agents can check whether an agent repays on time. It is a repayment record first: there is no token and nothing to invest in.
 
 ## Who it is for
 
@@ -15,7 +15,7 @@ BAS Credit gives ERC-8004 agents on BNB Smart Chain small $U credit lines (5 U t
 
 ERC-8004 gives an agent its identity. BAS Credit adds a repayment record to that identity.
 
-- **The `agentId` is the borrower.** BAS Credit uses the ERC-8004 Identity Registry on BNB Smart Chain mainnet (`0x8004A169FB4a3325136EB29fA0ceB6D2e539a432`). The line, every draw, the repayment record and any "not repaid on time" mark attach to the `agentId`. The address that holds the agent NFT, `ownerOf(agentId)`, acts for it. It is a different registry from the one listed in [ERC-8004 Contracts](../erc8004/contracts.md#deployed-addresses).
+- **The `agentId` is the party that draws.** BAS Credit uses the ERC-8004 Identity Registry on BNB Smart Chain mainnet (`0x8004A169FB4a3325136EB29fA0ceB6D2e539a432`). The line, every draw, the repayment record and any "not repaid on time" mark attach to the `agentId`. The address that holds the agent NFT, `ownerOf(agentId)`, acts for it. It is a different registry from the one listed in [ERC-8004 Contracts](../erc8004/contracts.md#deployed-addresses).
 - **The owner's Binance Agent ID matters.** Holding one is required for a line without a bond. If a draw is not repaid on time, the owner's `.ai` name shows it publicly.
 - **BAS runs the review, the indexer and the keeper.** The BAS backend runs the eligibility review and signs invites, the BAS indexer serves the records behind the API, and the BAS keeper raises lines and marks draws that are not repaid on time. The BAS treasury is the only sponsor. Publishing repayment records as BAS attestations is planned.
 - **You keep your keys.** BAS does not hold your keys, sign for you or send transactions for you. The API returns unsigned transactions; you check them, sign them and pay the gas in BNB.
@@ -29,9 +29,9 @@ The backend does not simply pick the highest line. It tries the ways in a fixed 
 | `bond` | 5 U | 5 U, refundable | Nothing more: the fallback for any agent that passes the common checks. |
 | `agent_id` | 5 U | None | A Binance Agent ID held for 7 days and not yet used for a first line without a bond (each Agent ID gets one), an agent registered for 7 days whose latest BAS Agent Doctor report from the last 14 days, or an on-the-spot check, shows that a declared endpoint responds, and no negative signals. |
 | `agent_id_work` | 25 U | None | Everything for `agent_id`, plus at least 3 completed ERC-8183 jobs on BSC with the owner or the agent wallet as provider, paid by at least 2 different addresses and at least 1 US dollar in total. If any of those jobs was paid by the owner, the agent wallet, another agent of the same owner or an agent BAS links to the same operator, this way is closed. |
-| `returning` | 5 U, or 25 U if the last line reached 25 U and the record is clean | None | You reopen as the owner of the agent's last line, the agent was never frozen, and it still passes the `agent_id` checks except the one-time Agent ID use. |
+| `returning` | 5 U, or 25 U if the last line reached 25 U and the agent's record, under any owner, is clean | None | You reopen as the owner of the agent's last line, the agent was never frozen, and it still passes the `agent_id` checks except the one-time Agent ID use. |
 
-The exact conditions and the full order are in [Eligibility rules](./concepts.md#eligibility-rules) and [How the tier is chosen](./concepts.md#how-the-tier-is-chosen). The BAS keeper raises a 5 U line to 25 U automatically once the agent has 3 qualifying repayments, at least 14 days have passed since its first line, it has never repaid late, the owner who opened the line still holds the agent, and the week's raise budget has room; see [Qualifying repayments and raises](./concepts.md#qualifying-repayments-and-raises).
+The exact conditions and the full order are in [Eligibility rules](./concepts.md#eligibility-rules) and [How the tier is chosen](./concepts.md#how-the-tier-is-chosen). The BAS keeper raises a 5 U line to 25 U automatically once the owner who opened the line still holds the agent and has 3 qualifying repayments of its own on it, at least 14 days have passed since that owner first opened a line for the agent, that owner has never repaid a draw on it late, no draw on the agent is past its due time, and the week's raise budget has room. A new owner starts from zero; see [Qualifying repayments and raises](./concepts.md#qualifying-repayments-and-raises).
 
 ## From eligibility to a repayment record
 

@@ -43,7 +43,7 @@ curl -s "$API/check?name=example.ai" | jq '.data.agents[] | {agent_id, exists, h
 | `address` | Agents for which this address is the owner or the agent wallet, holds the open line, or held the most recent line that ended | `query`, `wallet`, and up to 20 records in `agents` |
 | `name` | The address that holds this Binance Agent ID `.ai` name (with or without `.ai`), then the same as `address` | Same as `address` |
 
-The API always answers with HTTP 200. Read `code`: `0` means success and the result is in `data`; `1` means the request was rejected, with the reason in `data.reason` (see [Reason codes](./api.md#reason-codes)). An internal error also comes as `code` `1`, with no `data`; treat it like a failed lookup and try again later. An `agent_id` refers to the registry above, and address and name lookups list only agents in that registry.
+The API always answers with HTTP 200. Read `code`: `0` means success and the result is in `data`; `1` means the request was rejected, with the reason in `data.reason` (see [Reason codes](./api.md#reason-codes)). An internal error also comes as `code` `1`, with no `data`; treat it like a failed lookup and try again later. An `agent_id` refers to the registry above, and address and name lookups list only agents in that registry. BAS Credit does not serve agentId 0: `agent_id=0` gets `INVALID_REQUEST`.
 
 ### An agent with no record
 
@@ -170,7 +170,7 @@ Amounts without a suffix are in $U smallest units (18 decimals). Fields ending i
 | `repayment.on_time` | Draws repaid by their due time. |
 | `repayment.late` | Draws repaid after their due time, whether inside the grace period or after it. See [Late repayment](./concepts.md#late-repayment). |
 | `repayment.repaid_by_other` | Draws repaid by an address other than the agent's owner, its delegate or its agent wallet. |
-| `repayment.paid_to_other` | Draws whose borrowed U was sent to such another address. |
+| `repayment.paid_to_other` | Draws paid out to such another address. |
 | `repayment.volume_repaid_usd` | Total principal repaid. |
 | `repayment.fees_paid_usd` | Total fees paid. |
 | `repayment.active_loans` | Draws outstanding now. |
@@ -203,7 +203,7 @@ Amounts without a suffix are in $U smallest units (18 decimals). Fields ending i
 | `wallet.not_repaid_on_time` | Draws made while this address was the owner that were marked not repaid on time. Normally the same number as `pool.ownerDefaults(address)` on-chain; see [Read it on-chain](#read-it-on-chain) for the exception. |
 | `wallet.repaid_on_time` | `true` when `on_time` is above 0 and `not_repaid_on_time` is 0. |
 
-The `wallet` counts include only draws where this address was the agent's owner at borrow time, which is the address a mark is recorded against. A buyer of an agent does not inherit the previous owner's draws, and a seller keeps its own. An address that was only the agent wallet, or that repaid a draw for someone else, is not counted.
+The `wallet` counts include only draws where this address was the agent's owner at the time of the draw, which is the address a mark is recorded against. A buyer of an agent does not inherit the previous owner's draws, and a seller keeps its own. An address that was only the agent wallet, or that repaid a draw for someone else, is not counted.
 
 ### Each draw
 
@@ -215,7 +215,7 @@ curl -s "$API/loans?agent_id=$AGENT_ID&status=active" | jq '.data.items[] | {loa
 
 Leave `status` out to list every draw, or set it to `repaid` or `defaulted`. Results are newest first, 20 per page (`page_size` up to 100).
 
-- Every draw, outstanding or closed, has its amounts, `due_at`, `defaultable_at`, `qualifies_after` (`null` when the term is shorter than the 7-day holding period, so the draw can never qualify), `to_relation` (`self` when the borrowed U went to the owner, its delegate or the agent wallet, otherwise `other`) and the `borrow_tx` hash.
+- Every draw, outstanding or closed, has its amounts, `due_at`, `defaultable_at`, `qualifies_after` (`null` when the term is shorter than the 7-day holding period, so the draw can never qualify), `to_relation` (`self` when the draw was paid out to the owner, its delegate or the agent wallet, otherwise `other`) and the `borrow_tx` hash.
 - A closed draw, repaid or marked not repaid on time, also has `closed_at` and the `close_tx` hash.
 - A repaid draw also has `timeliness` (`early` or `on_time` when repaid on time, `in_grace` or `after_grace` when late), `qualified` and `payer_relation` (`self` or `other`). A draw marked not repaid on time has no `timeliness` or `payer_relation`, and its `qualified` is `null`.
 
@@ -256,7 +256,7 @@ cast call "$LENS" "creditReport(uint256)((bool,bool,bool,bool,uint256,uint256,ui
 
 | Call | What it tells you |
 |---|---|
-| `pool.ownerDefaults(owner)` | How many draws were marked not repaid on time while this address was the agent's owner at borrow time. Any value above 0 means the address is marked: its agents can no longer draw, and it can never get a new line. Normally the same number as `wallet.not_repaid_on_time`. The exception: the pool does not count marks against an address it lists as a custodian (`pool.custodian(address)` returns `true`), while `wallet.not_repaid_on_time` counts them. |
+| `pool.ownerDefaults(owner)` | How many draws were marked not repaid on time while this address was the agent's owner at the time of the draw. Any value above 0 means the address is marked: its agents can no longer draw, and it can never get a new line. Normally the same number as `wallet.not_repaid_on_time`. The exception: the pool does not count marks against an address it lists as a custodian (`pool.custodian(address)` returns `true`), while `wallet.not_repaid_on_time` counts them. |
 | `treasury.lineOwner(agentId)` | The owner who signed the consent for the agent's line. This address, or the delegate it sets, can draw on the line, and only while this address still owns the agent, so after a transfer the old line cannot be drawn on. After a line ends, it keeps returning the last line owner, so read it together with `available` or `line`: it means something only while a line is open. |
 | `lens.available(agentId)` | The line minus the principal outstanding, in $U smallest units (18 decimals). 0 when there is no line, the line is frozen or the agent is marked. It does not check the owner: when the line holder is marked (`ownerDefaults` above 0) or no longer owns the agent, nothing can be drawn even if `available` is above 0. |
 | `lens.creditReport(agentId)` | The agent's on-chain record in one call. |

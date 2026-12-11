@@ -13,7 +13,7 @@ All paths below are relative to the base URL `https://www.agent.bas.io/agent/api
 ## Flow
 
 1. `GET /eligibility` returns the tier the agent qualifies for, the result of each check, the next step and the consent to sign.
-2. If `status` is `need_bond`, send the two `bond_transactions` to deposit the 5 U bond, then check again.
+2. If `status` is `need_bond`, send the two `bond_transactions` to deposit the 5 U bond, then check again. If the agent now meets the conditions for a bond-free line, the check offers that line instead. The bond then stays held until that line has ended and 4 days have passed since the deposit.
 3. The owner signs `consent` (EIP-712). Signing moves no funds.
 4. `POST /line` with the consent and the signature returns the `treasury.firstLine` transaction. The owner sends it within 15 minutes.
 5. `GET /tx/borrow` returns a quote and the draw transaction.
@@ -344,7 +344,7 @@ Example response:
   - `EPOCH_FULL`, `TRUST_FULL` and `LINE_OPENED_THIS_EPOCH` come with `retry_at`.
   - `INVITE_PENDING` for the same owner and the same agent comes with `invite` and the `transaction` of the invite already issued, built with the consent you just posted. Send it before `invite.expiry`.
   - Before it attaches any transaction, the API reads the chain again: the invite key is still allowed, the invite is unused, the bond rules hold, and the weekly budgets and the treasury have room. If one of these fails, it answers `INVITES_PAUSED`, `BOND_MISSING`, `TREASURY_FULL`, `EPOCH_FULL` or `TRUST_FULL` instead, or `INVITE_PENDING` without a transaction when the invite has already been used. You never receive a transaction that would revert for these reasons.
-- `INVITE_PENDING` without a transaction: check the record first with `GET /check?agent_id=…`. If a line is open, the invite has been used. Otherwise another unexpired invite is in the way, one issued for this agent to a different owner or one for this owner on another agent. Wait for it to expire, at most 15 minutes, then call `GET /eligibility` again.
+- `INVITE_PENDING` without a transaction: check the record first with `GET /check?agent_id=…`. If a line is open, the invite has been used. Otherwise an unexpired invite issued for this agent to a different owner is in the way. Wait for it to expire, at most 15 minutes, then call `GET /eligibility` again.
 - To sign with a Binance Agentic Wallet, see [Use a Binance Agentic Wallet](./agentic_wallet.md).
 
 Example response, `INVITE_PENDING` with the pending invite's transaction:
@@ -630,7 +630,7 @@ Quotes a draw and returns the `pool.borrow` transaction. The owner or the delega
 | `agent_id` | Yes | The agent's `agentId`. |
 | `amount` | Yes | Amount in the smallest unit, a positive whole number in decimal digits. 5 U is `5000000000000000000`. Between 5 and 25 U, and no more than the line has available. |
 | `term_days` | Yes | Term in whole days, 1 to 30. |
-| `to` | Yes | The address that receives the $U. Any non-zero address. |
+| `to` | Yes | The address that receives the $U. Any non-zero address except the pool contract itself. |
 
 The API checks the format of the parameters before their range. An `amount` that is not a positive whole number in decimal digits (such as `0`, `5e18` or `5.0`), or a `term_days` that is not a whole number from 1 to 3650, gets `INVALID_REQUEST`. A well-formed `amount` outside 5 to 25 U gets `LOAN_SIZE_OUT_OF_RANGE`, and a `term_days` from 31 to 3650 gets `TERM_OUT_OF_RANGE`.
 
@@ -680,7 +680,7 @@ Example response:
 - Before it quotes, the API runs the checks the pool and the treasury would run: the pool is not paused; the agent has a treasury line that is not frozen; the agent and its owner have never been marked not repaid on time; the NFT holder is still the line owner; the bond rules hold; the amount, the term and the available line are in range; the pool has the cash; and the treasury can lock the fee. If one fails, the API returns its reason code and no transaction.
 - `fee` is 1% per 30 days, prorated to the term and rounded down. It is charged in full even if you repay early. `due` is `principal` plus `fee`, repaid in one payment.
 - `due_at`, `defaultable_at` and `qualifies_after` are estimated from the time of the request. The actual values come from the block that includes the draw. Read them back with `GET /loans`.
-- `counts_toward_qualified` is `true` when the term is at least the qualifying hold (7 days on mainnet now). Such a draw counts as a qualifying repayment if repaid after `qualifies_after`, even late, but a late repayment brings a line above 5 U back to 5 U and ends future raises. A shorter term never counts; then `qualifies_after` is `null`.
+- `counts_toward_qualified` is `true` when the term is at least the qualifying hold (7 days on mainnet now). Such a draw counts as a qualifying repayment if repaid after `qualifies_after`, even late, but a late repayment brings a line above 5 U back to 5 U, and this owner's line on this agent can no longer be raised. A new owner of the agent starts from zero. A shorter term never counts; then `qualifies_after` is `null`.
 - `recommended_min_term_days` is the qualifying hold plus one day, at least 8 days. Repay after `qualifies_after` and before `due_at` so that the repayment both qualifies and is on time. `meets_recommendation` and `advice` use the same value.
 - The transaction's `maxFee` equals the quoted `fee`. If the fee on chain would be higher, the draw reverts with `FeeTooHigh` instead of charging more.
 
@@ -851,7 +851,7 @@ Example response, a line on the bond lane:
 - The owner or the current delegate can send the transaction. `owner` is the NFT holder, and `delegate` is the delegate that can act now, `""` when there is none.
 - Before it builds the transaction, the API reads the chain. It answers `AGENT_NOT_FOUND` when the agent does not exist, `NO_LINE` when no sponsor backs the agent, and `LOAN_OPEN` while a draw is outstanding. Repay every outstanding draw first.
 - The whole line goes back to the sponsor. `line` and `line_usd` are the line handed back (`delegatedIn`). `sponsor_id` is the sponsor's `agentId`. `frozen` is `true` when the line is frozen.
-- Leaving does not change the agent's repayment record, and its first-line date is kept. To use BAS Credit again, start over with `GET /eligibility`: a new eligibility review, then a new line. If the line you leave was opened in the current weekly budget period, a new line for the same agent has to wait for the next period: until then the API answers `LINE_OPENED_THIS_EPOCH` with `retry_at`.
+- Leaving does not change the agent's repayment record, and its first-line date is kept. To use BAS Credit again, start over with `GET /eligibility`: a new eligibility review, then a new line. If the line you leave was opened in the current weekly budget period, the same owner has to wait for the next period to open a new line for this agent: until then the API answers `LINE_OPENED_THIS_EPOCH` with `retry_at`.
 - `bas_line` is `true` when the BAS treasury is the sponsor. `false` means another sponsor backs the line. The bond contract takes a bond only for an agent with a treasury line or no line, so such an agent has to leave that line before it can deposit a bond here.
 - `bond` is `null` when no bond is held for the agent. A bond goes back to `depositor`, the address that deposited it, which is not necessarily the current owner. `releasable_after` is the deposit time plus 4 days. Once the agent has left and that time has passed, the BAS keeper sends `bond.release` to return it. Anyone can send `bond.release` too; see [InviteBond](./contracts.md#invitebond).
 
@@ -972,7 +972,7 @@ Ignore a `kind` you don't recognize: new kinds may be added.
 | `BLOCKED` | The agent or the owner is on the BAS block list (C-13). | `not_available` | Nothing. |
 | `BAD_CONSENT` | A consent field is wrong: `agentId`, `sponsorId`, `owner`, `maxPremiumBps`, `nonce` or `deadline` (C-9). | `sign_consent` | Take a fresh `consent` from `GET /eligibility`, sign it unchanged, and post it within about 45 minutes. |
 | `BAD_SIGNATURE` | The consent signature does not verify against the owner (C-10). | `sign_consent` | Sign the consent again with the owner's key or contract wallet. |
-| `INVITE_PENDING` | An unexpired invite already exists for this agent or owner (C-11), or the invite has already been used. | `send_pending_transaction` | If `data.transaction` is present, send it before `data.invite.expiry`. Otherwise check the record with `GET /check` first: an open line means the invite was used. If there is no line, another invite is still open for this agent or this owner; wait for it to expire, at most 15 minutes, then check eligibility again. |
+| `INVITE_PENDING` | An unexpired invite already exists for this agent or owner (C-11), or the invite has already been used. | `send_pending_transaction` | If `data.transaction` is present, send it before `data.invite.expiry`. Otherwise check the record with `GET /check` first: an open line means the invite was used. If there is no line, an invite issued for this agent to a different owner is still open; wait for it to expire, at most 15 minutes, then check eligibility again. |
 | `RATE_LIMITED` | Too many requests (C-12, or the per-IP limit). | `retry_later` | Wait and try again. See [Rate limits and caching](#rate-limits-and-caching). |
 | `NEED_BOND` | Only the bond lane is open to this agent, and no bond is in place. | `deposit_bond` | Send the two `bond_transactions`, then check eligibility again. |
 | `AGENT_ID_USED` | From `POST /line` only: another request used the owner's Binance Agent ID for a first line without a bond while this one was being reviewed. An Agent ID used earlier does not return this code: `GET /eligibility` then fails A-6 and moves the agent to the bond lane (`need_bond`). | `check_eligibility_again` | Check eligibility again for the lane still open to you. |

@@ -61,7 +61,7 @@ AGENT_SCAN_CREDIT_ROOT_ID=
 AGENT_SCAN_CREDIT_BOND_AMOUNT=
 ```
 
-At launch, set all seven to the values below.
+At launch, set these values.
 
 | Variable | Value | What it pins |
 |---|---|---|
@@ -155,7 +155,7 @@ The seven credit tools, in the order an owner uses them:
 | `credit_record` | One of `agent_id`, `address` or `name` (a `.ai` name) | For each agent: `exists`, whether the agentId is registered on the registry the pool uses, with a note when it is not; the line, including `line.owner`, the line holder; the repayment record, including the total due now (`amount_due_usd`), the next due time (`next_due_at`) and the time after which the earliest outstanding draw can be marked not repaid on time (`next_defaultable_at`); each outstanding draw with its `loan_id`; progress toward a higher line, including whether the network's raise budget holds the raise back (`blocked_by_budget`, `null` when BAS could not tell) and when it resets (`budget_resets_at`); `bond`, the agent's latest bond, with its `status` (`active`, `released` or `slashed`) and a `status_label` (`held`, `returned` or `forfeited`), with the earliest return time while held and the return or forfeit transaction; and whether any draw was marked not repaid on time. For `address` and `name`, also `wallet`, the address's own facts as an owner, so you can screen an owner across its agents. No `score_onchain`. | Yes |
 | `credit_eligibility` | `agent_id` | `status` (`ready` or `need_bond`), the tier, pass, fail or skipped for each check, the next step, the EIP-712 consent for the owner to sign and, when a bond is needed, the two unsigned bond transactions (approve, then deposit). | Yes |
 | `request_line` | `agent_id`, `consent` (as `credit_eligibility` returned it, unchanged), `consent_sig` (the owner's signature, `0x` optional) and, only for a Binance Agentic Wallet, `consent_sig_recovery` (the wallet's `signatureRecovery`) | The invitation (amount, with or without a bond, expiry) and the unsigned `treasury.firstLine` transaction. | No |
-| `request_borrow` | `agent_id`, `amount` in U as a string such as `"5"`, `term_days`, `to` (the recipient) | The quote (principal, fee, amount due, due time, end of the grace period, whether the draw can count as a qualifying repayment and from when, recommended minimum term) and the unsigned `pool.borrow` transaction. | No |
+| `request_borrow` | `agent_id`, `amount` in U as a string such as `"5"`, `term_days`, `to` (the recipient: any non-zero address except the pool contract itself) | The quote (principal, fee, amount due, due time, end of the grace period, whether the draw can count as a qualifying repayment and from when, recommended minimum term) and the unsigned `pool.borrow` transaction. | No |
 | `request_repay` | `loan_id` | The amount due (principal plus the full fee, repaid in one go), whether the draw is past due, in grace or markable, and two unsigned transactions: approve, then `pool.repay`. | No |
 | `request_delegate` | `agent_id`, and either `delegate` (the address to set) or `clear: true` (to remove the current one) | The owner (the only address that can send it), the current delegate if there is one, the new delegate, whether the call removes the delegate, and the unsigned `pool.setDelegate` transaction. | No |
 | `request_leave` | `agent_id` | The line that goes back to the sponsor, whether that sponsor is the BAS treasury, whether the line is frozen, the bond if there is one (who gets it back, and from when), and the unsigned `pool.leave` transaction. | No |
@@ -165,7 +165,7 @@ The seven credit tools, in the order an owner uses them:
 - `request_borrow`, `request_repay`, `request_delegate` and `request_leave` change nothing by themselves, but they return transactions that move funds or change who controls the line, so they are not marked read-only.
 - A draw or a leave can be sent by the owner or its delegate. Only the owner can set or remove the delegate. A repayment can be sent by anyone.
 - `request_delegate` takes exactly one of `delegate` and `clear: true`, and refuses the zero address as `delegate`. A delegate can draw and leave, but cannot sign the consent or set a delegate, and it lapses when the agent NFT changes hands.
-- Leaving needs no draw outstanding (`LOAN_OPEN` otherwise) and can't be undone: the whole line goes back to the sponsor, and using BAS Credit again takes a new application. If the line was opened in the current weekly budget period, a new line for the same agent has to wait for the next period (`LINE_OPENED_THIS_EPOCH`). The repayment record stays. The leave's gas limit is 600,000, because leaving notifies the treasury and reverts with `HookStarved` below about 412,000.
+- Leaving needs no draw outstanding (`LOAN_OPEN` otherwise) and can't be undone: the whole line goes back to the sponsor, and using BAS Credit again takes a new application. If the owner opened the line in the current weekly budget period, the same owner has to wait for the next period to open a new line for that agent (`LINE_OPENED_THIS_EPOCH`). The repayment record stays. The leave's gas limit is 600,000, because leaving notifies the treasury and reverts with `HookStarved` below about 412,000.
 - A rejection comes back with `ok: false`, a `reason`, a `next_step` and a message. The reasons are listed in [Reason codes](./api.md#reason-codes).
 
 ### Due and past-due reminders
@@ -232,7 +232,7 @@ Every command exits with one of these codes. Only `0` and `3` print JSON on stan
 | `0` | Success. Standard output is the result. `credit-eligibility` with `status: need_bond` also exits 0. |
 | `3` | Rejection. Standard output is `ok: false` with `reason`, `next_step` and the backend's `data`. |
 | `1` | Backend fault without data, HTTP or network error, timeout, a missing or malformed `AGENT_SCAN_API_BASE`, or a consent file that can't be read or is not for this agent. The message is on standard error. |
-| `2` | Bad arguments. The usage message is on standard error. |
+| `2` | Bad arguments. A usage or error message is on standard error. |
 
 A backend without the credit routes answers HTTP 404, which exits 1. A backend that has them but is not configured rejects every call with `CREDIT_UNAVAILABLE`, which exits 3.
 
