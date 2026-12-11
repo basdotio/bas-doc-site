@@ -523,7 +523,7 @@ Common reverts when you send a transaction:
 | `AlreadyLined` | The agent already has a line from the treasury, for example because the same `firstLine` already went through | Check the record (step 7). If the line is there, go on to step 5 |
 | `EpochCapReached` / `TrustCapReached` | This week's budget for new lines, or for bond-free lines, ran out after the API checked it, for example because other lines opened at the same time | Run step 1 again. If it answers `EPOCH_FULL` or `TRUST_FULL`, try again after `retry_at` |
 | `FeeTooHigh` | The fee rose above the quote | Get a new quote (step 5) |
-| `InvalidParams` | The draw's `to` is the pool contract itself | Get a new quote (step 5) with another `to` |
+| `InvalidParams` | The draw's `to` is the pool contract itself. The API refuses such a quote with `INVALID_REQUEST`, so this only happens with a transaction built some other way | Get a new quote (step 5) with another `to` |
 | `BorrowBlockedByBacker` | The agent NFT changed hands since the line opened, or the bond is missing | Check the record (step 7) and apply again from step 1 |
 | `NotController` | The sender of a draw or of `leave` is neither the agent's owner nor its current delegate | Send it from the owner, or from the delegate (see [Set a delegate](#set-a-delegate-optional)) |
 | `NotOwnerOf` | The sender of `setDelegate` is not the agent's owner | Send it from the owner |

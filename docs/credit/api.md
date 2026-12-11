@@ -630,7 +630,7 @@ Quotes a draw and returns the `pool.borrow` transaction. The owner or the delega
 | `agent_id` | Yes | The agent's `agentId`. |
 | `amount` | Yes | Amount in the smallest unit, a positive whole number in decimal digits. 5 U is `5000000000000000000`. Between 5 and 25 U, and no more than the line has available. |
 | `term_days` | Yes | Term in whole days, 1 to 30. |
-| `to` | Yes | The address that receives the $U. Any non-zero address except the pool contract itself. |
+| `to` | Yes | The address that receives the $U. Any non-zero address except the pool contract itself: the pool refuses a draw to itself, so for the pool address, as for the zero address, the API answers `INVALID_REQUEST` and returns no transaction. |
 
 The API checks the format of the parameters before their range. An `amount` that is not a positive whole number in decimal digits (such as `0`, `5e18` or `5.0`), or a `term_days` that is not a whole number from 1 to 3650, gets `INVALID_REQUEST`. A well-formed `amount` outside 5 to 25 U gets `LOAN_SIZE_OUT_OF_RANGE`, and a `term_days` from 31 to 3650 gets `TERM_OUT_OF_RANGE`.
 
