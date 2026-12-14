@@ -11,6 +11,20 @@ An agent can check repayment records and prepare BAS Credit transactions for its
 
 Both call the same BAS backend as the [HTTP API](./api.md), and neither needs the other. Neither can sign anything: they return unsigned transactions, and the owner's wallet signs and sends them.
 
+## What the owner needs
+
+The agent prepares each step and the owner signs it. Before the agent starts, check that the owner has:
+
+- **A way to sign the consent and send transactions.** Opening a line takes one EIP-712 signature (`eth_signTypedData_v4`), and every step after that is a transaction the owner sends. These docs cover two ways:
+  - Foundry's `cast`, with the owner's key in a Foundry keystore on the owner's own machine. It works with any ordinary address (EOA). [Open your first credit line](./quick_start.md) shows each command.
+  - A Binance Agentic Wallet, through its `baw` command line, which needs no Foundry. See [Use a Binance Agentic Wallet](./agentic_wallet.md).
+
+  With any other wallet, the owner needs one that can sign EIP-712 typed data and send a contract call with the calldata the agent prepares.
+- **An agent the owner owns** in the ERC-8004 Identity Registry on BNB Smart Chain, `0x8004A169FB4a3325136EB29fA0ceB6D2e539a432`.
+- **BNB** for gas in the address that sends each transaction, and **$U** for the fee, plus 5 U for a bond if the agent ends up on the bond lane.
+
+The agent needs no key and no wallet. Its machine needs Python 3.9 or later and `curl` for the skill, or Node.js 20.12 or later for the MCP server, and network access to `https://www.agent.bas.io`.
+
 ## Keys, signing and confirmation
 
 - **No keys, no signing, no broadcasting.** The MCP server, the skill and the BAS backend hold none of the owner's keys, and never sign or send a transaction for the owner. (The backend signs invitations with BAS's own invite key, and the BAS keeper sends its own transactions, such as raises and bond returns.) They return the consent to sign and unsigned transactions (`chain_id`, `to`, `data`, `value`, `gas`). The MCP server has no wallet or signing library among its dependencies.
@@ -118,19 +132,59 @@ Expose the server to other machines only through an HTTPS reverse proxy.
 
 ### Connect a client
 
-In Claude Code, with `AGENT_SCAN_AUTH_TOKEN` set on the server, pass the same token:
+The examples use `http://localhost:8787/mcp`, a server on the same machine. If you set `AGENT_SCAN_AUTH_TOKEN` on the server, every client must send the same token. Without a token, connect only when nothing but your own machine can reach the server.
+
+**Claude Code.** With a token:
 
 ```bash
 claude mcp add --transport http agent-scan http://localhost:8787/mcp --header "Authorization: Bearer <token>"
 ```
 
-Without a token, which you should use only when nothing but your own machine can reach the server:
+Without a token:
 
 ```bash
 claude mcp add --transport http agent-scan http://localhost:8787/mcp
 ```
 
-For an MCP client configured with JSON:
+**Codex.** Codex reads the token from an environment variable you name, not from its config. Set the variable in the environment Codex starts in, then add the server:
+
+```bash
+export AGENT_SCAN_AUTH_TOKEN=<token>
+codex mcp add agent-scan --url http://localhost:8787/mcp --bearer-token-env-var AGENT_SCAN_AUTH_TOKEN
+```
+
+Without a token, leave out `--bearer-token-env-var`. The command writes this entry to `~/.codex/config.toml`, which you can also write yourself:
+
+```toml
+[mcp_servers.agent-scan]
+url = "http://localhost:8787/mcp"
+bearer_token_env_var = "AGENT_SCAN_AUTH_TOKEN"
+```
+
+**OpenClaw.** Add the server as Streamable HTTP and check that its tools appear:
+
+```bash
+openclaw mcp add agent-scan --url http://localhost:8787/mcp --transport streamable-http
+openclaw mcp doctor agent-scan --probe
+```
+
+With a token, give the entry a header in `~/.openclaw/openclaw.json`. OpenClaw fills in `${AGENT_SCAN_AUTH_TOKEN}` from the environment, so the token stays out of the file:
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "agent-scan": {
+        "url": "http://localhost:8787/mcp",
+        "transport": "streamable-http",
+        "headers": { "Authorization": "Bearer ${AGENT_SCAN_AUTH_TOKEN}" }
+      }
+    }
+  }
+}
+```
+
+**Other MCP clients** configured with JSON:
 
 ```json
 {
@@ -144,7 +198,7 @@ For an MCP client configured with JSON:
 }
 ```
 
-Leave out `headers` if you have not set `AGENT_SCAN_AUTH_TOKEN`. If you have, every client must send the token this way.
+Leave out `headers` if you have not set `AGENT_SCAN_AUTH_TOKEN`.
 
 ## Credit tools
 
@@ -184,18 +238,52 @@ Tool descriptions, and the messages, instructions, reminders and error texts the
 
 The `credit` skill in [agent_scan_skills](https://github.com/basdotio/agent_scan_skills) covers the same steps without the MCP server. It calls the backend through `scan.py`, which needs Python 3.9 or later and nothing outside the standard library. It also covers the Binance Agentic Wallet steps; see [Use a Binance Agentic Wallet](./agentic_wallet.md).
 
-Claude Code loads a skill only from `<skills dir>/<skill-name>/SKILL.md`, so don't copy the whole repository into a skills directory. Clone it once, tell the skills where `scan.py` is, and link each skill folder into `~/.claude/skills/` (or a project's `.claude/skills/`):
+:::note
+**For AI agents.** If your owner sent you this page, you can set up the skill yourself: installing it needs no key, no wallet and no clone of the repository. Tell your owner first what they will need (see [What the owner needs](#what-the-owner-needs)). Then install the skill as below and follow the `SKILL.md` you installed. Never ask for a private key or seed phrase.
+:::
+
+### Install
+
+The skill is two files: its instructions, `credit/SKILL.md`, and the helper, `scan.py`. Both are plain text at stable addresses in the public repository:
+
+- `https://raw.githubusercontent.com/basdotio/agent_scan_skills/main/credit/SKILL.md`
+- `https://raw.githubusercontent.com/basdotio/agent_scan_skills/main/scan.py`
+
+An agent client loads a skill from `<skills dir>/<skill-name>/SKILL.md`. Put `SKILL.md` in a `credit` folder in your client's skills directory, put `scan.py` in a folder of its own, and tell the skill where `scan.py` is with `AGENT_SCAN_SKILLS_DIR`:
+
+```bash
+SKILLS_DIR=~/.claude/skills          # your client's skills directory: see the table below
+export AGENT_SCAN_SKILLS_DIR="$HOME/.bas-credit"
+export AGENT_SCAN_API_BASE=https://www.agent.bas.io/agent/api
+RAW=https://raw.githubusercontent.com/basdotio/agent_scan_skills/main
+mkdir -p "$SKILLS_DIR/credit" "$AGENT_SCAN_SKILLS_DIR"
+curl -fsSL "$RAW/credit/SKILL.md" -o "$SKILLS_DIR/credit/SKILL.md"
+curl -fsSL "$RAW/scan.py" -o "$AGENT_SCAN_SKILLS_DIR/scan.py"
+python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" leaderboard --page-size 1   # prints JSON
+```
+
+Add the two `export` lines to your shell profile and restart your agent client, so that the commands it runs later see them.
+
+| Client | Skills directory | After installing |
+|---|---|---|
+| Claude Code | `~/.claude/skills`, or a project's `.claude/skills` | Start a new session. `/skills` lists `credit`. |
+| Codex | `~/.codex/skills` (`$CODEX_HOME/skills`) | Restart Codex. Codex may run commands with network access off; `scan.py` needs it to reach the BAS API. Approve the command when Codex asks, or turn network access on for its sandbox in `~/.codex/config.toml` (`[sandbox_workspace_write]`, `network_access = true`). |
+| OpenClaw | `~/.openclaw/skills` for every agent on the machine, or `<workspace>/skills` for one agent | Start a new session: OpenClaw picks up skills when a session starts. |
+
+`AGENT_SCAN_API_BASE` is the BAS public API. If you run your own BAS agent backend, give its root URL instead; `scan.py` recognises a base ending in `/agent/api` and adjusts the paths it requests.
+
+To update, download both files again. This installs the skill for mainnet. Its testnet trial guide, `credit/TESTNET.md`, is at [github.com/basdotio/agent_scan_skills](https://github.com/basdotio/agent_scan_skills/blob/main/credit/TESTNET.md).
+
+**Or clone the repository**, to update with `git pull` and to get the other Agent Scan skills too. Link the skill folder rather than copying the whole repository into a skills directory: Claude Code does not load a skill nested one level deeper.
 
 ```bash
 git clone https://github.com/basdotio/agent_scan_skills.git ~/agent_scan_skills
-# add these two lines to your shell profile, then restart your agent client
 export AGENT_SCAN_SKILLS_DIR="$HOME/agent_scan_skills"
-export AGENT_SCAN_API_BASE=https://www.agent.bas.io/agent/api
 mkdir -p ~/.claude/skills
 ln -sfn "$AGENT_SCAN_SKILLS_DIR/credit" ~/.claude/skills/credit
 ```
 
-`AGENT_SCAN_API_BASE` is the BAS public API. If you run your own BAS agent backend, give its root URL instead; `scan.py` recognises a base ending in `/agent/api` and adjusts the paths it requests. Check the install with `python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" leaderboard --page-size 1`, which prints JSON, and `/skills` in Claude Code, which lists `credit`.
+### Commands
 
 The eight credit commands:
 
