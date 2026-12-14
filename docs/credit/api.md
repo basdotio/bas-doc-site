@@ -15,7 +15,7 @@ All paths below are relative to the base URL `https://www.agent.bas.io/agent/api
 1. `GET /eligibility` returns the tier the agent qualifies for, the result of each check, the next step and the consent to sign.
 2. If `status` is `need_bond`, send the two `bond_transactions` to deposit the 5 U bond, then check again. If the agent now meets the conditions for a bond-free line, the check offers that line instead. The bond then stays held until that line has ended and 4 days have passed since the deposit.
 3. The owner signs `consent` (EIP-712). Signing moves no funds.
-4. `POST /line` with the consent and the signature returns the `treasury.firstLine` transaction. The owner sends it within 15 minutes.
+4. `POST /line` with the consent and the signature returns the `treasury.firstLine` transaction. The owner sends it within 30 minutes.
 5. `GET /tx/borrow` returns a quote and the draw transaction.
 6. `GET /loans` lists the agent's draws.
 7. `GET /tx/repay` returns the amount due and the two repayment transactions.
@@ -63,7 +63,7 @@ In these cases, a key that does not apply is absent rather than `null`. Elsewher
 
 - A rejection from `GET /eligibility` carries no `tier`, `consent` or `bond_transactions`.
 - A rejection from `POST /line` carries no `tier`, but it can carry what the next step needs: `bond_transactions` with `NEED_BOND`, and `invite` and `transaction` with `INVITE_PENDING`. See [`POST /line`](#post-line).
-- In `GET /check`, only `agent_id`, `exists`, `agent_uid`, `name` and `has_record` are always present. The other record fields appear only when `has_record` is `true`. Fields documented as nullable, such as `agent_uid`, `name` and `line`, are then present and are `null` when empty.
+- In `GET /check`, `agent_id`, `exists`, `agent_uid`, `name` and `has_record` are always present, and for a registered agent also `owner_defaulted` and `verdict`. The other record fields appear only when `has_record` is `true`. Fields documented as nullable, such as `agent_uid`, `name` and `line`, are then present and are `null` when empty.
 
 ## Amounts and times
 
@@ -71,6 +71,15 @@ In these cases, a key that does not apply is absent rather than `null`. Elsewher
 - Most amounts come with a `_usd` companion: the same amount in U as a decimal string, with 1 U counted as 1 USD. For example `"fee": "13333333333333333"` and `"fee_usd": "0.013333333333333333"`. Some summary fields in `GET /check` and `GET /pool` come as `_usd` only.
 - Times are Unix seconds.
 - `agent_id` and `loan_id` are decimal strings in responses.
+
+## How current the data is
+
+`GET /check`, `GET /loans`, `GET /pool` and `GET /activity` carry `as_of_block` and `as_of_time` at the top level of `data`: the last block the BAS indexer has processed, and that block's time in Unix seconds. Every event up to that block is in the response.
+
+- Most fields come from the indexer: the line, the repayment record, the draws, the bond's state, marks of not repaid on time and the wallet facts.
+- A few are read from the chain on every request and are always current: in `GET /check`, `exists`, `bond.releasable_after` and the `raise_progress` fields `blocked_by_budget`, `budget_resets_at` and `record_threshold_met`; in `GET /pool`, `budgets`.
+- Right after a transaction, a record that still shows the old state may only mean the indexer has not reached that block yet. Compare the transaction's block number with `as_of_block` before you conclude anything.
+- Both fields are left out when BAS cannot read the indexer's progress. For an `address` or `name` lookup in `GET /check`, they appear once at the top level, not in each entry of `agents`.
 
 ## Unsigned transactions
 
@@ -260,7 +269,7 @@ Example response, rejected:
 
 ## `POST /line`
 
-Reruns every check, adds the consent checks C-9 to C-12, signs an invite valid for 15 minutes, and returns the `treasury.firstLine` transaction for the owner to send. The invite is bound to the agent, the owner in the consent, the amount and the lane (with or without a bond).
+Reruns every check, adds the consent checks C-9 to C-12, signs an invite valid for 30 minutes, and returns the `treasury.firstLine` transaction for the owner to send. The invite is bound to the agent, the owner in the consent, the amount and the lane (with or without a bond).
 
 The request body is JSON, at most 16 KB.
 
@@ -335,16 +344,16 @@ Example response:
 }
 ```
 
-- Send `transaction` before `invite.expiry`, 15 minutes after the request. It goes to the TreasurySponsor proxy.
+- Send `transaction` before `invite.expiry`, 30 minutes after the request. It goes to the TreasurySponsor proxy.
 - Signature: when the owner is an ordinary address, the API checks a 65-byte ECDSA signature with `v` of 27 or 28 and a low `s`, the same rules as the contract. When the owner is a contract wallet, the API calls its `isValidSignature` (ERC-1271). The `0x` prefix is optional, but the API does not repair a signature: a 64-byte signature, or one whose `v` is 0 or 1, is rejected with `BAD_SIGNATURE`. A wallet that returns the recovery byte separately, as a Binance Agentic Wallet does, needs it appended and `v` set to 27 or 28 first; see [Use a Binance Agentic Wallet](./agentic_wallet.md).
-- The consent's `deadline` must be no earlier than the invite's expiry, which is 15 minutes after this request. The consent from `GET /eligibility` has a deadline one hour out, so post it within about 45 minutes, or fetch and sign a new one.
+- The consent's `deadline` must be no earlier than the invite's expiry, which is 30 minutes after this request. The consent from `GET /eligibility` has a deadline one hour out, so post it within 30 minutes of fetching it. Later, the API answers `BAD_CONSENT` with `next_step` `sign_consent`: fetch a new consent from `GET /eligibility` and sign it.
 - `maxPremiumBps` must be `0`, `sponsorId` must be the treasury's `agentId`, `owner` must be the agent's current owner, and `nonce` must equal `pool.nonces(agentId)`. Otherwise the API answers `BAD_CONSENT`.
 - A rejection has `code` `1`, `data.status` `rejected` and the same structure, with `reason` and without `tier`:
   - `NEED_BOND` comes with `bond_transactions`.
   - `EPOCH_FULL`, `TRUST_FULL` and `LINE_OPENED_THIS_EPOCH` come with `retry_at`.
   - `INVITE_PENDING` for the same owner and the same agent comes with `invite` and the `transaction` of the invite already issued, built with the consent you just posted. Send it before `invite.expiry`.
   - Before it attaches any transaction, the API reads the chain again: the invite key is still allowed, the invite is unused, the bond rules hold, and the weekly budgets and the treasury have room. If one of these fails, it answers `INVITES_PAUSED`, `BOND_MISSING`, `TREASURY_FULL`, `EPOCH_FULL` or `TRUST_FULL` instead, or `INVITE_PENDING` without a transaction when the invite has already been used. You never receive a transaction that would revert for these reasons.
-- `INVITE_PENDING` without a transaction: check the record first with `GET /check?agent_id=…`. If a line is open, the invite has been used. Otherwise an unexpired invite issued for this agent to a different owner is in the way. Wait for it to expire, at most 15 minutes, then call `GET /eligibility` again.
+- `INVITE_PENDING` without a transaction: check the record first with `GET /check?agent_id=…`. If a line is open, the invite has been used. Otherwise an unexpired invite issued for this agent to a different owner is in the way. Wait for it to expire, at most 30 minutes, then call `GET /eligibility` again.
 - To sign with a Binance Agentic Wallet, see [Use a Binance Agentic Wallet](./agentic_wallet.md).
 
 Example response, `INVITE_PENDING` with the pending invite's transaction:
@@ -401,9 +410,9 @@ Pass exactly one of the three parameters.
 | `name` | A Binance Agent ID name, with or without `.ai`. Returns the same shape as `address`, for the address that holds the name. |
 
 ```bash
-curl -s "$API/check?agent_id=$AGENT_ID" | jq '.data | del(.score_onchain)'
+curl -s "$API/check?agent_id=$AGENT_ID" | jq '.data'
 curl -s "$API/check?address=$OWNER" | jq '.data.wallet'
-curl -s "$API/check?name=example.ai" | jq '.data.agents[] | {agent_id, exists, has_record, defaulted}'
+curl -s "$API/check?name=example.ai" | jq '.data.agents[] | {agent_id, exists, has_record, verdict}'
 ```
 
 Example response for `agent_id`, an agent with a record:
@@ -419,6 +428,7 @@ Example response for `agent_id`, an agent with a record:
     "agent_uid": 304551,
     "name": "example.ai",
     "has_record": true,
+    "verdict": "repaid_on_time",
     "line": {
       "amount": "5000000000000000000",
       "amount_usd": "5",
@@ -453,18 +463,19 @@ Example response for `agent_id`, an agent with a record:
       "seconds_needed": 547812,
       "blocked_by_late": false,
       "blocked_by_budget": false,
-      "budget_resets_at": null
+      "budget_resets_at": null,
+      "record_threshold_met": false
     },
     "bond": null,
     "defaulted": false,
     "owner_defaulted": false,
     "enrolled_at": 1796386212,
-    "evidence": { "pool": "0x…", "treasury": "0x…", "first_tx": "0x…", "last_tx": "0x…" }
+    "evidence": { "pool": "0x…", "treasury": "0x…", "first_tx": "0x…", "last_tx": "0x…" },
+    "as_of_block": 72310455,
+    "as_of_time": 1797048000
   }
 }
 ```
-
-The record also carries `score_onchain`. It is used internally as one of the raise conditions; do not display it.
 
 On the bond lane, `bond` shows the deposit. While it is held:
 
@@ -472,16 +483,18 @@ On the bond lane, `bond` shows the deposit. While it is held:
 "bond": { "status": "active", "depositor": "0x…", "amount": "5000000000000000000", "amount_usd": "5", "bonded_at": 1796386000, "deposit_tx": "0x…", "releasable_after": 1796731600, "closed_at": null, "close_tx": null }
 ```
 
-An agent without a record returns only `agent_id`, `exists`, `agent_uid`, `name` and `has_record`. None of the other record fields is present:
+An agent without a record returns its identity fields, `owner_defaulted` and `verdict`, and none of the other record fields:
 
 ```json
-{ "agent_id": "12345", "exists": true, "agent_uid": 304551, "name": "example.ai", "has_record": false }
+{ "agent_id": "12345", "exists": true, "agent_uid": 304551, "name": "example.ai", "has_record": false,
+  "owner_defaulted": false, "verdict": "no_record", "as_of_block": 72310455, "as_of_time": 1797048000 }
 ```
 
-An `agentId` that nobody has registered also has no record. `exists` tells the two apart:
+An `agentId` that nobody has registered also has no record. `exists` tells the two apart, and there is no `owner_defaulted` or `verdict`:
 
 ```json
-{ "agent_id": "99999999", "exists": false, "agent_uid": null, "name": null, "has_record": false }
+{ "agent_id": "99999999", "exists": false, "agent_uid": null, "name": null, "has_record": false,
+  "as_of_block": 72310455, "as_of_time": 1797048000 }
 ```
 
 `data.wallet` for an `address` or `name` query:
@@ -501,7 +514,20 @@ Record fields:
 - `exists`: `true` when the `agentId` is registered in the pool's ERC-8004 Identity Registry, that is, the registry's `ownerOf` does not revert for it. Present with or without a record. `has_record: false` alone does not tell you this, because an `agentId` that was never registered has no record either. The API reads it from the chain. If the chain cannot be read, it falls back to whether BAS has indexed the identity or the agent has a record, so a registered agent that BAS has not indexed yet can then show `false`.
 - `agent_uid`: a number BAS uses to identify the agent's page on the BAS site, `/agents/<agent_uid>`; `null` until the identity is indexed, and also for an `agentId` that was never registered. Present with or without a record.
 - `name`: the `.ai` name of one address: the holder of the open line, else the holder of the most recent line, else the NFT holder. It is that address's Binance Agent ID name, with no fallback to another address; `null` when that address has none.
-- `has_record`: `true` once the agent has ever held a line. Without a record, only `agent_id`, `exists`, `agent_uid`, `name` and `has_record` are returned, and nothing is shown as zero.
+- `has_record`: `true` once the agent has ever held a line. Without a record, the entry has only these identity fields, `owner_defaulted` and `verdict`, and nothing is shown as zero.
+- `verdict`: one word that sums up facts already in the entry. It adds no rule and no rating. It is the first of these that applies:
+
+  | `verdict` | When |
+  |---|---|
+  | `not_repaid_on_time` | `defaulted` is `true` |
+  | `owner_not_repaid_on_time` | `owner_defaulted` is `true`: the owner has a draw marked not repaid on time, on this agent or another one |
+  | `past_due` | `repayment.past_due` is `true` |
+  | `no_record` | `has_record` is `false` |
+  | `no_repayments_yet` | No draw repaid yet |
+  | `repaid_with_late` | At least one draw repaid after its due time |
+  | `repaid_on_time` | Every draw repaid by its due time |
+
+  An agent without a record can only be `owner_not_repaid_on_time` or `no_record`. There is no `verdict` when `exists` is `false`. Every entry in an `address` or `name` lookup has its own. Ignore a value you don't recognize.
 - `line`: the current line, `null` when there is none.
   - `amount` and `amount_usd` are the line's size: 5 U or 25 U, or a size in between or below. Freezing a line releases its undrawn part, a draw marked not repaid on time comes off it, and after a late repayment the keeper takes back the undrawn part above 5 U. `available_usd` is that size minus the principal outstanding, never below 0.
   - `frozen` is `true` once the guardian has frozen the line: no new draw, and repayments still work.
@@ -515,7 +541,7 @@ Record fields:
   - `repaid_by_other`: draws repaid by an address that is not one of the agent's own (see `payer_relation` under `GET /loans`). `paid_to_other`: draws paid out to such an address.
   - `active_loans` and `principal_out_usd`: draws outstanding and their total. `next_due_at`: the earliest due time among them, `null` when none. `past_due`: an outstanding draw is past its due time.
   - `amount_due_usd`: what repaying every outstanding draw now would cost, principal plus fee, the sum of each draw's `due` from `GET /tx/repay`; `"0"` when none. `next_defaultable_at`: the earliest `defaultable_at` among them, the time after which anyone can mark that draw not repaid on time; `null` when none. It is the deadline before a permanent mark, not the due time: a repayment after `next_due_at` already counts as late.
-- `raise_progress`: progress toward the 25 U tier, present only for a treasury line below 25 U, otherwise `null`. It counts only the record of the owner who holds the line now: that owner's own draws on this agent, and the time since that owner first opened a line for it. After the agent NFT has changed hands, the previous owner's repayments do not count, so `raise_progress` can differ from the lifetime counts in `repayment`. `qualified_needed` is the number of qualifying repayments still needed; show progress as "Qualifying repayments N/3" with N = 3 − `qualified_needed`, and hide it when `raise_progress` is `null`. `days_needed` is the time left until 14 days after that owner's first line for the agent, rounded up to whole days, and `seconds_needed` is the same time in seconds. `blocked_by_late` is `true` once that owner has repaid a draw on the agent late, after which no raise happens, and also while any draw on the agent is past its due time. `blocked_by_budget` is `true` when this period's raise budget (`treasury.raiseRoom()`) has less room than this raise needs: the keeper then waits for the budget to reset, even when every other condition is met. It is a network-wide limit, not something about this agent. `false` when there is room, `null` when BAS could not read the chain. `budget_resets_at` is set only while `blocked_by_budget` is `true`: the earliest time the next period starts and the raise budget is full again. Show progress as, for example, "Qualifying repayments 1/3". Also hide it when `defaulted`, `owner_defaulted` or `line.frozen` is `true`: that line cannot be raised.
+- `raise_progress`: progress toward the 25 U tier, present only for a treasury line below 25 U, otherwise `null`. It counts only the record of the owner who holds the line now: that owner's own draws on this agent, and the time since that owner first opened a line for it. After the agent NFT has changed hands, the previous owner's repayments do not count, so `raise_progress` can differ from the lifetime counts in `repayment`. `qualified_needed` is the number of qualifying repayments still needed; show progress as "Qualifying repayments N/3" with N = 3 − `qualified_needed`, and hide it when `raise_progress` is `null`. `days_needed` is the time left until 14 days after that owner's first line for the agent, rounded up to whole days, and `seconds_needed` is the same time in seconds. `blocked_by_late` is `true` once that owner has repaid a draw on the agent late, after which no raise happens, and also while any draw on the agent is past its due time. `blocked_by_budget` is `true` when this period's raise budget (`treasury.raiseRoom()`) has less room than this raise needs: the keeper then waits for the budget to reset, even when every other condition is met. It is a network-wide limit, not something about this agent. `false` when there is room, `null` when BAS could not read the chain. `budget_resets_at` is set only while `blocked_by_budget` is `true`: the earliest time the next period starts and the raise budget is full again. `record_threshold_met` says whether the agent's on-chain repayment record meets the treasury's threshold for a raise, the same comparison the treasury makes on chain: `true` or `false`, never a number, and `null` when BAS could not read the chain. While it is `false`, no raise happens even when every other condition is met; repaying on time moves the record toward it. Show progress as, for example, "Qualifying repayments 1/3". Also hide it when `defaulted`, `owner_defaulted` or `line.frozen` is `true`: that line cannot be raised.
 - `bond`: the agent's most recent bond, `null` if it never had one. A bond deposited before the agent's first line shows up once the line is opened, like every other record field.
   - `status`: `active` (held), `released` (returned) or `slashed` (forfeited after a draw was marked not repaid on time).
   - `depositor`: the address the bond goes back to, not necessarily the current owner. `amount` and `amount_usd` as elsewhere.
@@ -523,7 +549,7 @@ Record fields:
   - `releasable_after`: only while `active`, the earliest time it can come back, which is the deposit time plus 4 days (`bond.unusedReleaseAt`). After that, the keeper returns it once the line has ended, nothing is outstanding and no invitation for the agent is still open. `null` when BAS cannot confirm it on chain.
   - `closed_at` and `close_tx`: the return or the forfeit, `null` while `active`. Returns are usually sent by the keeper.
 - `defaulted`: `true` when a draw of this agent was marked not repaid on time. It is permanent, and then `default` is present: `{"at": …, "amount": "…", "amount_usd": "…", "tx": "0x…"}` for the most recent marked draw, where `at` is the block time of the pool's `Defaulted` event, `tx` is that transaction and `amount` is the draw's principal. `at` is `null` until the indexer has recorded that block time. With `defaulted: false` there is no `default` key.
-- `owner_defaulted`: whether the address the record belongs to (the line owner, else the previous line owner, else the NFT holder) has a draw marked not repaid on time.
+- `owner_defaulted`: whether the address the record belongs to (the line owner, else the previous line owner, else the NFT holder) has a draw marked not repaid on time. Present for every registered agent, with or without a record.
 - `enrolled_at`: when the agent first got a line. It is never reset.
 - `evidence`: the pool and treasury addresses and the first and last transactions of the agent's line history.
 
@@ -580,7 +606,9 @@ Example response:
         "qualifies_after": 1797004800
       }
     ],
-    "total": 1
+    "total": 1,
+    "as_of_block": 72246455,
+    "as_of_time": 1797000000
   }
 }
 ```
@@ -620,6 +648,7 @@ The same draw once repaid:
 
   `in_grace` and `after_grace` count as late. A draw marked not repaid on time has no `timeliness`.
 - `payer_relation` (only once repaid) describes who repaid. `to_relation` (set when the draw is made) describes where the draw was paid out to. Each is `self` when the address is one of the agent's own: its owner or delegate at the time of the draw, its current owner, or its agent wallet. Otherwise it is `other`.
+- `as_of_block` and `as_of_time`: see [How current the data is](#how-current-the-data-is). A draw sent moments ago appears once the indexer has passed its block.
 
 ## `GET /tx/borrow`
 
@@ -888,7 +917,9 @@ Example response:
       "raise_cap_usd": "100",
       "next_epoch_at": 1796601600
     },
-    "evidence": { "pool": "0x…", "treasury": "0x…" }
+    "evidence": { "pool": "0x…", "treasury": "0x…" },
+    "as_of_block": 72310455,
+    "as_of_time": 1797048000
   }
 }
 ```
@@ -898,6 +929,7 @@ Example response:
 - `defaults`: the number of draws marked not repaid on time and their principal.
 - `budgets` is what is left in the current weekly period: `first_line_room_usd` for new first lines on both lanes (`treasury.epochRoom()`), `no_bond_room_usd` for first lines without a bond (`treasury.trustRoom()`), and `raise_room_usd` for raises (`treasury.raiseRoom()`). `first_line_cap_usd`, `no_bond_cap_usd` and `raise_cap_usd` are the full budget of each per period (`treasury.epochCap()`, `trustCap()` and `raiseCap()`). Once a period has ended, each room is back to its cap. If a cap is lowered below what this period has already used, its room is 0, so cap minus room is not always the amount used. `next_epoch_at` is the earliest time the next period can start. See [Weekly budgets](./concepts.md#weekly-budgets).
 - `evidence`: the pool and treasury contract addresses.
+- `as_of_block` and `as_of_time` apply to the totals; `budgets` is read from the chain on each request. See [How current the data is](#how-current-the-data-is).
 
 ## `GET /activity`
 
@@ -924,7 +956,9 @@ Example response:
         "amount": "5013333333333333333", "amount_usd": "5.013333333333333333", "tx": "0x…" },
       { "kind": "line_opened", "at": 1796386212, "agent_id": "777", "agent_uid": null, "agent_name": null,
         "amount": "5000000000000000000", "amount_usd": "5", "tx": "0x…" }
-    ]
+    ],
+    "as_of_block": 72513255,
+    "as_of_time": 1797200100
   }
 }
 ```
@@ -934,6 +968,7 @@ Example response:
 - `agent_name`: the name the agent registered for itself, not the owner's `.ai` name that `GET /check` returns as `name`. `null` when there is none.
 - `amount` and `amount_usd`: the amount for that kind, in the table below. Every kind listed carries an amount today, but treat both as nullable.
 - `tx`: the transaction.
+- `as_of_block` and `as_of_time`: see [How current the data is](#how-current-the-data-is).
 
 | `kind` | Event | `amount` |
 |---|---|---|
@@ -970,9 +1005,9 @@ Ignore a `kind` you don't recognize: new kinds may be added.
 | `EPOCH_FULL` | This week's budget for new first lines is used up (C-8). | `retry_at` | Apply again after `retry_at`. |
 | `TRUST_FULL` | This week's budget for first lines without a bond is too small for the tier, and no bond is in place. | `retry_at` | Apply again after `retry_at`. A line on the bond lane does not use this budget. |
 | `BLOCKED` | The agent or the owner is on the BAS block list (C-13). | `not_available` | Nothing. |
-| `BAD_CONSENT` | A consent field is wrong: `agentId`, `sponsorId`, `owner`, `maxPremiumBps`, `nonce` or `deadline` (C-9). | `sign_consent` | Take a fresh `consent` from `GET /eligibility`, sign it unchanged, and post it within about 45 minutes. |
+| `BAD_CONSENT` | A consent field is wrong: `agentId`, `sponsorId`, `owner`, `maxPremiumBps`, `nonce` or `deadline` (C-9). | `sign_consent` | Take a fresh `consent` from `GET /eligibility`, sign it unchanged, and post it within 30 minutes. |
 | `BAD_SIGNATURE` | The consent signature does not verify against the owner (C-10). | `sign_consent` | Sign the consent again with the owner's key or contract wallet. |
-| `INVITE_PENDING` | An unexpired invite already exists for this agent or owner (C-11), or the invite has already been used. | `send_pending_transaction` | If `data.transaction` is present, send it before `data.invite.expiry`. Otherwise check the record with `GET /check` first: an open line means the invite was used. If there is no line, an invite issued for this agent to a different owner is still open; wait for it to expire, at most 15 minutes, then check eligibility again. |
+| `INVITE_PENDING` | An unexpired invite already exists for this agent or owner (C-11), or the invite has already been used. | `send_pending_transaction` | If `data.transaction` is present, send it before `data.invite.expiry`. Otherwise check the record with `GET /check` first: an open line means the invite was used. If there is no line, an invite issued for this agent to a different owner is still open; wait for it to expire, at most 30 minutes, then check eligibility again. |
 | `RATE_LIMITED` | Too many requests (C-12, or the per-IP limit). | `retry_later` | Wait and try again. See [Rate limits and caching](#rate-limits-and-caching). |
 | `NEED_BOND` | Only the bond lane is open to this agent, and no bond is in place. | `deposit_bond` | Send the two `bond_transactions`, then check eligibility again. |
 | `AGENT_ID_USED` | From `POST /line` only: another request used the owner's Binance Agent ID for a first line without a bond while this one was being reviewed. An Agent ID used earlier does not return this code: `GET /eligibility` then fails A-6 and moves the agent to the bond lane (`need_bond`). | `check_eligibility_again` | Check eligibility again for the lane still open to you. |

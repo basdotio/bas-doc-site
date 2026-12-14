@@ -143,7 +143,7 @@ Common rejections:
 
 Every code is listed in [Reason codes](./api.md#reason-codes).
 
-**Timing.** The response carries a consent whose deadline is about 1 hour away. The line request in step 4 needs at least 15 minutes left before that deadline, so finish steps 2 to 4 within about 45 minutes of your last eligibility check, or run this step again.
+**Timing.** The response carries a consent whose deadline is about 1 hour away. The line request in step 4 needs at least 30 minutes left before that deadline, so finish steps 2 to 4 within 30 minutes of your last eligibility check, or run this step again.
 
 ## 2. Deposit the bond (bond lane only)
 
@@ -221,7 +221,7 @@ SIG=$(cast wallet sign --data --from-file consent.json --account "$ACCOUNT")
 
 ## 4. Request the line and open it
 
-Send the consent and signature to the API. It runs every check again, which can include another on-the-spot endpoint check with the same wait as step 1. It then signs an invitation that is valid for 15 minutes and returns the unsigned `treasury.firstLine` transaction.
+Send the consent and signature to the API. It runs every check again, which can include another on-the-spot endpoint check with the same wait as step 1. It then signs an invitation that is valid for 30 minutes and returns the unsigned `treasury.firstLine` transaction.
 
 ```bash
 jq -n --arg id "$AGENT_ID" --arg sig "$SIG" --slurpfile c consent.json \
@@ -247,13 +247,13 @@ Send the transaction before `invite.expiry`. Its gas limit from the API is 600,0
 send_tx "$(jq -c '.data.transaction' line.json)" "$TREASURY"
 ```
 
-**Timing.** The invitation lasts 15 minutes. After `invite.expiry` the transaction reverts with `InviteExpired`, and you start again at step 1. Request the line only when you are ready to send: until it is used or expires, an issued invitation takes the owner's one-line slot (`OWNER_HAS_LINE`).
+**Timing.** The invitation lasts 30 minutes. After `invite.expiry` the transaction reverts with `InviteExpired`, and you start again at step 1. Request the line only when you are ready to send: until it is used or expires, an issued invitation takes the owner's one-line slot (`OWNER_HAS_LINE`).
 
 Rejections that need more than a retry:
 
 - `NEED_BOND`: the line needs a bond (here `status` is `rejected`). Run step 1 again, which now returns `need_bond` with the bond transactions, then do step 2 and continue from step 3.
-- `INVITE_PENDING`: an unexpired invitation already exists for this agent or this owner. If `.data.transaction` is present, the invitation is yours: send it with the same `send_tx` line before its `invite.expiry`. If not, check the record with the first command in [step 7](#7-check-the-record). If the agent now has a line, the invitation was already used. Otherwise the invitation was issued for this agent to another owner: wait 15 minutes for it to expire, then run step 1 again.
-- `BAD_CONSENT`: the consent was edited, the owner or nonce no longer matches, or fewer than 15 minutes were left before its deadline. Start again at step 1.
+- `INVITE_PENDING`: an unexpired invitation already exists for this agent or this owner. If `.data.transaction` is present, the invitation is yours: send it with the same `send_tx` line before its `invite.expiry`. If not, check the record with the first command in [step 7](#7-check-the-record). If the agent now has a line, the invitation was already used. Otherwise the invitation was issued for this agent to another owner: wait up to 30 minutes for it to expire, then run step 1 again.
+- `BAD_CONSENT`: the consent was edited, the owner or nonce no longer matches, or fewer than 30 minutes were left before its deadline. Start again at step 1.
 - `BAD_SIGNATURE`: sign again with the owner's key.
 - `RATE_LIMITED`: an owner can request a line 5 times per hour.
 - `AGENT_ID_USED`: this Agent ID's bond-free first line was just taken. Run step 1 again.
@@ -408,9 +408,9 @@ Each qualifying repayment counts toward a raise from 5 U to 25 U. The BAS keeper
 Look up the record by agent, by address or by Binance Agent ID name:
 
 ```bash
-curl -s "$API/check?agent_id=$AGENT_ID" | jq '.data | del(.score_onchain)'
+curl -s "$API/check?agent_id=$AGENT_ID" | jq '.data'
 curl -s "$API/check?address=$OWNER" | jq '.data.wallet'
-curl -s "$API/check?name=example.ai" | jq '.data.agents[] | {agent_id, has_record, defaulted}'
+curl -s "$API/check?name=example.ai" | jq '.data.agents[] | {agent_id, has_record, verdict}'
 ```
 
 The agent's record, abbreviated, after one qualifying repayment:
@@ -420,15 +420,19 @@ The agent's record, abbreviated, after one qualifying repayment:
   "agent_id": "12345",
   "name": "example.ai",
   "has_record": true,
+  "verdict": "repaid_on_time",
   "line": { "amount_usd": "5", "available_usd": "5", "backer": "treasury", "bonded": false, "basis": "agent_id", "opened_at": 1797314760, "frozen": false, "owner": "0x…" },
   "repayment": { "loans_repaid": 1, "qualified": 1, "on_time": 1, "late": 0, "active_loans": 0, "principal_out_usd": "0", "next_due_at": null, "past_due": false },
-  "raise_progress": { "next_line_usd": "25", "qualified_needed": 2, "days_needed": 7, "blocked_by_late": false },
+  "raise_progress": { "next_line_usd": "25", "qualified_needed": 2, "days_needed": 7, "blocked_by_late": false, "record_threshold_met": false },
   "defaulted": false,
-  "owner_defaulted": false
+  "owner_defaulted": false,
+  "as_of_block": 72310455
 }
 ```
 
-Here the agent shows Qualifying repayments 1/3 toward the 25 U line. An agent that never had a line returns only `agent_id`, `exists`, `agent_uid`, `name` and `has_record: false`, with no `line`, `repayment` or other record fields: no record yet, which is not a negative signal.
+Here the agent shows Qualifying repayments 1/3 toward the 25 U line. `verdict` sums up the record in one word; see [`GET /check`](./api.md#get-check) for its values. An agent that never had a line returns its identity fields, `owner_defaulted` and `verdict: "no_record"`, with no `line`, `repayment` or other record fields: no record yet, which is not a negative signal.
+
+If the record still shows the state before your last transaction, compare that transaction's block number with `as_of_block`: BAS may not have indexed it yet. Try again in a minute.
 
 The address lookup returns the facts for that address as the owner at the time of each draw:
 
@@ -515,9 +519,9 @@ Common reverts when you send a transaction:
 | Revert | Cause | What to do |
 |---|---|---|
 | `HookStarved` | The gas limit was too low for a draw, for leaving, or for a repayment on a frozen or marked line | Send again with at least the API's `gas`: 1,000,000 for a draw, 600,000 for leaving, 800,000 for such a repayment. `send_tx` uses the API's value |
-| `InviteExpired` / `InviteUsed` | The invitation is more than 15 minutes old, or was already used | Start again at step 1 |
+| `InviteExpired` / `InviteUsed` | The invitation is more than 30 minutes old, or was already used | Start again at step 1 |
 | `BadConsent` | The consent no longer matches the chain: for example, the agent NFT changed hands, so the consent's `owner` is no longer `ownerOf(agentId)`, or its nonce was already used | Start again at step 1 |
-| `NotInvited` | The invitation key has been revoked, or the invitation doesn't match the consent's owner, amount or lane | If the key was revoked, step 4 now answers `INVITES_PAUSED`: BAS has paused invites, so try again later. Otherwise wait until the invitation has expired, 15 minutes after step 4, then start again at step 1. Before that, step 4 returns the same invitation |
+| `NotInvited` | The invitation key has been revoked, or the invitation doesn't match the consent's owner, amount or lane | If the key was revoked, step 4 now answers `INVITES_PAUSED`: BAS has paused invites, so try again later. Otherwise wait until the invitation has expired, 30 minutes after step 4, then start again at step 1. Before that, step 4 returns the same invitation |
 | `BondRequired` | The line is on the bond lane, and the current owner's bond is not in place | Deposit the bond (step 2) |
 | `StaleBond` | A previous owner's bond is still held, and the line is bond-free | Deposit your own bond, which returns theirs, or wait until theirs is returned. Then start again at step 1 |
 | `AlreadyLined` | The agent already has a line from the treasury, for example because the same `firstLine` already went through | Check the record (step 7). If the line is there, go on to step 5 |

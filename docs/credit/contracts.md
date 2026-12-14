@@ -268,8 +268,8 @@ function closeTransferred(uint256 id) external;
 function reclaim(uint256 id) external returns (uint256 amount);
 ```
 
-- `firstLine` opens a first line. Anyone can submit it; in practice the owner sends the transaction that `POST /line` returns. It needs two signatures: a BAS invite for this agent, this owner, this amount and this lane, valid for 15 minutes, and the owner's [consent](#consent-eip-712).
-  - The invite must not have expired, and its `expiry` must be no more than 1 hour ahead (`InviteExpired` otherwise). BAS signs invites for 15 minutes.
+- `firstLine` opens a first line. Anyone can submit it; in practice the owner sends the transaction that `POST /line` returns. It needs two signatures: a BAS invite for this agent, this owner, this amount and this lane, valid for 30 minutes, and the owner's [consent](#consent-eip-712).
+  - The invite must not have expired, and its `expiry` must be no more than 1 hour ahead (`InviteExpired` otherwise). BAS signs invites for 30 minutes.
   - `amount` must be the first tier (5 U) or the second (25 U). The bond lane (`bonded`) opens 5 U only.
   - On the bond lane the consenting owner's own bond must be in place (`BondRequired`). Without a bond, a bond someone else posted on the agent blocks the line (`StaleBond`).
   - The owner must never have been marked (`OwnerDefaulted`), and the weekly budgets must have room (`EpochCapReached`, `TrustCapReached`).
@@ -434,7 +434,7 @@ bytes32 constant CONSENT_TYPEHASH = keccak256(
 | `owner` | The agent's current owner, `ownerOf(agentId)` in the Identity Registry. The owner signs. |
 | `maxPremiumBps` | Must be `0`. |
 | `nonce` | `pool.nonces(agentId)`. |
-| `deadline` | Unix seconds. The pool rejects the consent after it (`ConsentExpired`). BAS requires it to be no earlier than the invite's expiry, 15 minutes after `POST /line`. `GET /eligibility` sets it one hour ahead. |
+| `deadline` | Unix seconds. The pool rejects the consent after it (`ConsentExpired`). BAS requires it to be no earlier than the invite's expiry, 30 minutes after `POST /line`. `GET /eligibility` sets it one hour ahead. |
 
 - The pool computes its domain separator from these constants and does not implement ERC-5267 `eip712Domain()`, so a wallet cannot read the domain from the contract. Use the domain above, or the complete `consent` object that `GET /eligibility` returns.
 - The pool would accept a `maxPremiumBps` up to 200, but BAS rejects any consent where it is not `0` (`BAD_CONSENT`), and the treasury charges no premium.
@@ -509,7 +509,7 @@ Constants can change only through an upgrade.
 | `epochLength` | 7 days | Length of a weekly budget period |
 | `minSeasoning` | 14 days | Time since the first line before a raise |
 | `minQualified` | 3 | Qualifying repayments before a raise |
-| `minScore` | — | Internal check on repayment history. On the usual path it is already met by the time the other raise conditions hold; in rare cases it holds a raise back by a day |
+| `minScore` | — | Internal check on repayment history. On the usual path it is already met by the time the other raise conditions hold; in rare cases it holds a raise back by a day. `GET /check` says whether it is met in `raise_progress.record_threshold_met`, as a yes or no |
 | `idleAfter` | 30 days | Time without a draw, repayment, opening or raise before a line can be reclaimed |
 
 **TreasurySponsor caps**, per weekly period
@@ -583,9 +583,9 @@ Calls that notify the treasury, such as `borrow`, `leave` and a repayment on a f
 | Error | Meaning |
 |---|---|
 | `AlreadyLined` | The agent already has a treasury line. |
-| `InviteExpired` | The 15 minutes have passed, or the invite's `expiry` is more than 1 hour ahead. Start again from `GET /eligibility` (step 1 of the quick start). |
+| `InviteExpired` | The 30 minutes have passed, or the invite's `expiry` is more than 1 hour ahead. Start again from `GET /eligibility` (step 1 of the quick start). |
 | `InviteUsed` | The invite has already opened a line. |
-| `NotInvited` | The invite does not recover to an allowed key: the invite key has been revoked, or the invite does not match the consent's `owner`, the amount or the lane it was signed for. Wait until the invite has expired, 15 minutes after `POST /line`, then start again from `GET /eligibility`. |
+| `NotInvited` | The invite does not recover to an allowed key: the invite key has been revoked, or the invite does not match the consent's `owner`, the amount or the lane it was signed for. Wait until the invite has expired, 30 minutes after `POST /line`, then start again from `GET /eligibility`. |
 | `BadAmount` | The amount is not an allowed tier for this lane. |
 | `BondRequired` | Bond lane, but the consenting owner's own bond is not in place. |
 | `StaleBond` | No-bond lane, but another wallet's bond is on the agent. Wait until it is released, or deposit your own bond. |

@@ -39,7 +39,7 @@ Opening a line has an off-chain part, the review, and an on-chain part, where th
 
 1. **Review.** You call `eligibility`. The BAS backend runs the [eligibility rules](#eligibility-rules), picks a line by going through the tiers in a fixed order (see [How the tier is chosen](#how-the-tier-is-chosen)), and returns the consent for the owner to sign. If the agent can only use a bond, the response also contains the two transactions that deposit it.
 2. **Consent.** The owner signs the consent: an EIP-712 message for the pool contract (domain `BAS Credit`, version `1`, chain ID 56) with the fields `agentId`, `sponsorId`, `owner`, `maxPremiumBps` (always 0), `nonce` and `deadline`. With it, the owner agrees that the BAS treasury sponsors the agent. Signing it moves no funds.
-3. **Invite.** You send the consent and the signature to `line`. The backend checks the signature, runs every check again and signs an invite with the invite key. The invite binds the agent, the owner, the amount and whether the line is bonded, and it is valid for 15 minutes. The response contains the unsigned `treasury.firstLine` transaction.
+3. **Invite.** You send the consent and the signature to `line`. The backend checks the signature, runs every check again and signs an invite with the invite key. The invite binds the agent, the owner, the amount and whether the line is bonded, and it is valid for 30 minutes. The response contains the unsigned `treasury.firstLine` transaction.
 4. **On-chain checks.** The owner sends `treasury.firstLine` before the invite expires and pays the gas. The treasury checks that an allowed invite key signed the invite, that it has not expired or been used, that it does not expire more than 1 hour ahead, and that it matches the owner named in the consent; on the bond lane, it also checks that the owner's own bond is in place. The pool checks that the current owner signed the consent. The [weekly budget](#weekly-budgets) is spent only when this transaction lands.
 
 After the line is open, draws, repayments and marks go straight to the contracts. The API only prepares the unsigned transactions for them.
@@ -104,7 +104,7 @@ The BAS keeper raises a 5 U line to 25 U automatically once all of these hold:
 - the current owner of the agent NFT is still the owner who opened the line;
 - this week's raise budget has room.
 
-Only the record of the owner who holds the line counts toward a raise: after the agent NFT changes hands, the new owner starts from zero (see [Transfers](#transfers)). The line must also not be frozen, and neither the agent nor its owner may have been marked not repaid on time. The contract also runs an internal check on the repayment history. On the usual path that check is already met by the time the first three conditions hold; in rare cases it holds a raise back by a day. The earliest raise is on day 21: a 5 U line holds one draw at a time, and each draw must be held for the 7-day holding period before its repayment qualifies.
+Only the record of the owner who holds the line counts toward a raise: after the agent NFT changes hands, the new owner starts from zero (see [Transfers](#transfers)). The line must also not be frozen, and neither the agent nor its owner may have been marked not repaid on time. The contract also runs an internal check on the repayment history. On the usual path that check is already met by the time the first three conditions hold; in rare cases it holds a raise back by a day. `GET /check` shows whether it is met in `raise_progress.record_threshold_met`, as a yes or no. The earliest raise is on day 21: a 5 U line holds one draw at a time, and each draw must be held for the 7-day holding period before its repayment qualifies.
 
 Progress is shown as "Qualifying repayments 2/3". The `check` endpoint does not return that text: its `raise_progress` gives `qualified_needed` (the qualifying repayments still needed), the time still needed and `blocked_by_late`, so show N/3 with N = 3 − `qualified_needed`, and hide the progress when `raise_progress` is `null` or the line cannot be raised; see [Check an agent](./check_an_agent.md#show-the-record-to-your-users). If the week's raise budget is used up, the raise waits for the next period. There is no line above 25 U.
 
@@ -263,7 +263,7 @@ When you submit the consent to `line`, four more checks run:
 
 | ID | Check | Reason code if it fails |
 |---|---|---|
-| C-9 | The consent fields are correct, and its `deadline` is at least 15 minutes from now. The consent that `eligibility` returns has a deadline 1 hour ahead. | `BAD_CONSENT` |
+| C-9 | The consent fields are correct, and its `deadline` is at least 30 minutes from now. The consent that `eligibility` returns has a deadline 1 hour ahead, so request the line within 30 minutes of fetching it. | `BAD_CONSENT` |
 | C-10 | The signature is valid: ECDSA for an externally owned account, ERC-1271 for a contract wallet. | `BAD_SIGNATURE` |
 | C-11 | There is no unexpired invite for this agent or this owner. If the pending invite is yours, the response includes its transaction again. | `INVITE_PENDING` |
 | C-12 | The request is within the rate limits in [HTTP API](./api.md). | `RATE_LIMITED` |

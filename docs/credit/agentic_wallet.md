@@ -153,7 +153,7 @@ curl -s "$API/eligibility?agent_id=$AGENT_ID" > eligibility.json
 jq '{code, status: .data.status, reason: .data.reason, tier: .data.tier, next_step: .data.next_step}' eligibility.json
 ```
 
-When the wallet has held its Agent ID for 7 days and the agent passes the other checks, expect `status` `ready` with `tier.basis` `agent_id`, or `agent_id_work` for the 25 U lane. `need_bond` and `rejected` mean the same as in the quick start. The response carries a consent whose deadline is about 1 hour away, so finish steps 2 to 4 within about 45 minutes. On the bond lane, step 2 fetches the eligibility again, and the hour counts from that new consent.
+When the wallet has held its Agent ID for 7 days and the agent passes the other checks, expect `status` `ready` with `tier.basis` `agent_id`, or `agent_id_work` for the 25 U lane. `need_bond` and `rejected` mean the same as in the quick start. The response carries a consent whose deadline is about 1 hour away, so finish steps 2 to 4 within 30 minutes. On the bond lane, step 2 fetches the eligibility again, and the hour counts from that new consent.
 
 ## 2. Deposit the bond (bond lane only)
 
@@ -239,7 +239,7 @@ Then preview `treasury.firstLine` and execute it before `invite.expiry`:
 baw_preview "$(jq -c '.data.transaction' line.json)" "$TREASURY"
 ```
 
-The invitation lasts 15 minutes, and that time includes the owner's review. Once it has expired, the preview fails with `351805`, because the simulation reverts with `InviteExpired`, and nothing goes on chain. A transaction that lands after `invite.expiry` reverts on chain with `InviteExpired`. Either way, start again at step 1. `BAD_SIGNATURE` means `SIG` does not verify for the wallet: check `SIG_HEX` and `SIG_RECOVERY` as in step 3. Rejections such as `NEED_BOND`, `INVITE_PENDING`, `BAD_CONSENT` and `RATE_LIMITED` are handled as in the quick start; see also [Reason codes](./api.md#reason-codes).
+The invitation lasts 30 minutes, and that time includes the owner's review. Once it has expired, the preview fails with `351805`, because the simulation reverts with `InviteExpired`, and nothing goes on chain. A transaction that lands after `invite.expiry` reverts on chain with `InviteExpired`. Either way, start again at step 1. `BAD_SIGNATURE` means `SIG` does not verify for the wallet: check `SIG_HEX` and `SIG_RECOVERY` as in step 3. Rejections such as `NEED_BOND`, `INVITE_PENDING`, `BAD_CONSENT` and `RATE_LIMITED` are handled as in the quick start; see also [Reason codes](./api.md#reason-codes).
 
 ## 5. Draw on the line
 

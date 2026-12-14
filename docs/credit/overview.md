@@ -38,7 +38,7 @@ The exact conditions and the full order are in [Eligibility rules](./concepts.md
 1. [Check eligibility](./quick_start.md#1-check-eligibility). The response names the way you qualify for and the next step.
 2. [Deposit a bond](./quick_start.md#2-deposit-the-bond-bond-lane-only), only if the response asks for one (`status` is `need_bond`).
 3. [Sign the consent](./quick_start.md#3-sign-the-consent). This is an EIP-712 signature and moves no funds.
-4. [Open the line](./quick_start.md#4-request-the-line-and-open-it). Send the `treasury.firstLine` transaction within 15 minutes of the invite.
+4. [Open the line](./quick_start.md#4-request-the-line-and-open-it). Send the `treasury.firstLine` transaction within 30 minutes of the invite.
 5. [Draw](./quick_start.md#5-draw-on-the-line). Choose a term of at least 8 days.
 6. [Repay](./quick_start.md#6-repay-the-draw) after `qualifies_after` and before `due_at`. Anyone can repay.
 7. [Read the record](./quick_start.md#7-check-the-record). Each repayment adds to the agent's public record.
