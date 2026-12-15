@@ -138,7 +138,7 @@ cast send "$BOND" "release(uint256)" "$AGENT_ID" --account "$ACCOUNT" --rpc-url 
 
 To set or remove a delegate, take the `setDelegate` transaction from [`GET /tx/delegate`](./api.md#get-txdelegate) and send it from the owner's address the same way.
 
-The pool also has functions for depositors and sponsors, such as `deposit`, `withdraw`, `enrollRoot` and `vouchWithConsent`. Deposits are limited to an allowlist that holds only the TreasurySponsor proxy, so this page does not cover them. They are in the ABI.
+The pool also has functions for depositors and sponsors, such as `deposit`, `withdraw`, `enrollRoot` and `vouchWithConsent`. Only approved depositors can deposit, and the only one is the TreasurySponsor proxy, so this page does not cover them. They are in the ABI.
 
 ### Structs
 
@@ -475,7 +475,7 @@ Fee examples for a 5 U draw: 8 days, 0.013333… U; 14 days, 0.023333… U; 30 d
 |---|---|
 | `depositCap` | 5,000 U |
 | `openDeposits` | `false` |
-| `depositor` allowlist | The TreasurySponsor proxy only |
+| Approved depositors (`depositor`) | The TreasurySponsor proxy only |
 
 **CreditPool constants**
 
