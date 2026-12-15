@@ -430,7 +430,7 @@ The agent's record, abbreviated, after one qualifying repayment:
 }
 ```
 
-Here the agent shows Qualifying repayments 1/3 toward the 25 U line. `verdict` sums up the record in one word; see [`GET /check`](./api.md#get-check) for its values. An agent that never had a line returns its identity fields, `owner_defaulted` and `verdict: "no_record"`, with no `line`, `repayment` or other record fields: no record yet, which is not a negative signal.
+Here the agent shows Qualifying repayments 1/3 toward the 25 U line. `verdict` sums up the record in one word; see [`GET /check`](./api.md#get-check) for its values. An agent that never had a line returns its identity fields, `owner_defaulted` and `verdict: "no_record"`, with no `line`, `repayment` or other record fields: no record yet, which is not a negative signal. If `owner_defaulted` is `true`, the owner has a draw not repaid on time from another agent, and `verdict` is `owner_not_repaid_on_time` instead.
 
 If the record still shows the state before your last transaction, compare that transaction's block number with `as_of_block`: BAS may not have indexed it yet. Try again in a minute.
 
