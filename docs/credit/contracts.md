@@ -8,12 +8,12 @@ BAS Credit runs on four contracts on BNB Smart Chain:
 
 | Contract | Upgradeable | Role |
 |---|---|---|
-| `CreditPool` | Yes, transparent proxy | Holds the $U. Records every line, draw and repayment, and marks draws not repaid on time. |
+| `CreditPool` | Yes, transparent proxy | Holds the USDC. Records every line, draw and repayment, and marks draws not repaid on time. |
 | `TreasurySponsor` | Yes, transparent proxy | The BAS treasury, the only sponsor in this phase. Opens first lines against a BAS invite and the owner's consent, and raises, lowers and closes lines by rule. |
-| `InviteBond` | No | Holds the refundable 5 U bonds of the bond lane. |
+| `InviteBond` | No | Holds the refundable 5 USDC bonds of the bond lane. |
 | `CreditLens` | No | Read-only views over the pool. |
 
-All amounts are $U integers with 18 decimals: 5 U is `5000000000000000000`. All times are Unix seconds. The ABIs are in the [`abi/`](https://github.com/basdotio/bas-credit-contracts/tree/abi-v1/abi) directory of the contracts repository.
+All amounts are USDC integers with 18 decimals: 5 USDC is `5000000000000000000`. All times are Unix seconds. The ABIs are in the [`abi/`](https://github.com/basdotio/bas-credit-contracts/tree/abi-v1/abi) directory of the contracts repository.
 
 The `cast` examples use the variables from [Set up your environment](./quick_start.md#set-up-your-environment).
 
@@ -32,7 +32,7 @@ Chain ID 56.
 | TimelockController | TBA |
 | BAS Safe (2-of-3 multisig) | TBA |
 | ERC-8004 Identity Registry | `0x8004A169FB4a3325136EB29fA0ceB6D2e539a432` |
-| $U (United Stables, 18 decimals) | `0xcE24439F2D9C6a2289F741120FE202248B666666` |
+| USDC (USD Coin, 18 decimals) | `0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d` |
 | Binance Agent ID | `0x60B9262456dE011F7d15a54CdD8c48bAaa8B022F` |
 
 BAS Credit addresses are published at launch. The BAS Safe is the guardian of the pool and the treasury, the receiver of the treasury's sponsor fees, the beneficiary of slashed bonds, and the only proposer and executor of the timelock; see [Upgrades and governance](#upgrades-and-governance).
@@ -63,7 +63,7 @@ Chain ID 97. For trying BAS Credit with test tokens: see [Try it on the testnet]
 Treasury root `agentId`: 3066.
 
 - MockU has no value, and anyone can mint it with `mint(address,uint256)`.
-- The amounts, the fee and the bond match mainnet. The timers are shorter, the raise's internal check on the repayment history asks for less, and the timelock has no delay. See the [comparison table](./quick_start.md#try-it-on-the-testnet).
+- The amounts, the fee and the bond match mainnet, in MockU instead of USDC. The timers are shorter, the raise's internal check on the repayment history asks for less, and the timelock has no delay. See the [comparison table](./quick_start.md#try-it-on-the-testnet).
 - The testnet contracts are the version upgraded on December 4, 2026. They do not have the pre-deployment fixes of December 11, so the testnet does not reject a draw sent to the pool itself, an invite that expires more than 1 hour ahead, or identity 0 as a sponsor.
 - As on mainnet, the Identity Registry here is the one the pool reads agents from. It is not the testnet Identity Registry listed in [ERC-8004 Contracts](../erc8004/contracts.md).
 
@@ -96,13 +96,13 @@ function getParams() external view returns (Params memory);
 ```
 
 - `borrow` draws on the line. The caller must be the agent's NFT owner or its delegate, otherwise it reverts with `NotController`. It reverts while the pool is paused.
-  - `amount` must be within 5 to 25 U and no more than the line has available.
+  - `amount` must be within 5 to 25 USDC and no more than the line has available.
   - `term` is in seconds, from 1 to 30 days. The HTTP API takes whole days.
-  - `to` receives the $U. It does not have to be the owner, but it must not be the zero address or the pool itself. A draw to the pool reverts with `InvalidParams`.
+  - `to` receives the USDC. It does not have to be the owner, but it must not be the zero address or the pool itself. A draw to the pool reverts with `InvalidParams`.
   - `maxFee` caps the fee. If the fee would be higher, the call reverts with `FeeTooHigh`. The HTTP API sets it to the quoted fee.
   - Before it pays out, the pool asks the treasury. The treasury says yes only when the current NFT holder is the line owner (`lineOwner`) and, on the bond lane, that owner's own bond is in place. On a line without a bond, a bond from another wallet blocks the draw. A refusal reverts with `BorrowBlockedByBacker`.
-  - It needs a gas limit of at least about 875,000; send 1,000,000. Emits `Borrowed`.
-- `repay` repays one draw in full: principal plus the whole fee, even when repaid early. Anyone can call it, also while the pool is paused and after the due time, until the draw is marked. The caller must first approve the pool for the amount due, and the pool takes the $U from the caller. `expectedAgentId` and `maxDue` make sure the payer repays the draw it meant to (`WrongLoan`) and no more than it expected (`DueTooHigh`). A repayment counts as a qualifying repayment when the time held, capped at the term, is at least the draw's `minScoreTerm`. Emits `Repaid`.
+  - It needs a gas limit of at least about 869,000; send 1,000,000. Emits `Borrowed`.
+- `repay` repays one draw in full: principal plus the whole fee, even when repaid early. Anyone can call it, also while the pool is paused and after the due time, until the draw is marked. The caller must first approve the pool for the amount due, and the pool takes the USDC from the caller. `expectedAgentId` and `maxDue` make sure the payer repays the draw it meant to (`WrongLoan`) and no more than it expected (`DueTooHigh`). A repayment counts as a qualifying repayment when the time held, capped at the term, is at least the draw's `minScoreTerm`. Emits `Repaid`.
 - `leave` ends the agent's line. The owner or the delegate can call it, only when no draw is outstanding (`LoanOpen` otherwise), also while paused. The whole line goes back to the sponsor. The agent's record and first-line date stay.
 - `setDelegate` sets the one address that can draw and leave for the agent. Only the current NFT owner can call it (`NotOwnerOf` otherwise). A new call replaces the previous delegate; the zero address removes it. A delegate cannot sign the consent, and it stops acting for the agent as soon as the NFT changes hands, unless the NFT returns to the owner who set it: after buying an agent back, set a new delegate or the zero address.
 - `markDefault` marks a draw not repaid on time. Anyone can call it once the grace period is over (`block.timestamp > defaultableAt`), not while the pool is paused (`Paused`). Before that it reverts with `LoanNotDue`, and on a draw already repaid or marked with `LoanNotActive`. When a repayment and a mark land in the same block, whichever is first wins and the other reverts with `LoanNotActive`. The mark is permanent:
@@ -270,7 +270,7 @@ function reclaim(uint256 id) external returns (uint256 amount);
 
 - `firstLine` opens a first line. Anyone can submit it; in practice the owner sends the transaction that `POST /line` returns. It needs two signatures: a BAS invite for this agent, this owner, this amount and this lane, valid for 30 minutes, and the owner's [consent](#consent-eip-712).
   - The invite must not have expired, and its `expiry` must be no more than 1 hour ahead (`InviteExpired` otherwise). BAS signs invites for 30 minutes.
-  - `amount` must be the first tier (5 U) or the second (25 U). The bond lane (`bonded`) opens 5 U only.
+  - `amount` must be the first tier (5 USDC) or the second (25 USDC). The bond lane (`bonded`) opens 5 USDC only.
   - On the bond lane the consenting owner's own bond must be in place (`BondRequired`). Without a bond, a bond someone else posted on the agent blocks the line (`StaleBond`).
   - The owner must never have been marked (`OwnerDefaulted`), and the weekly budgets must have room (`EpochCapReached`, `TrustCapReached`).
   - The pool then checks the consent: the owner in it is the current NFT holder and signed it, with the right nonce (`BadConsent` otherwise), before its deadline (`ConsentExpired`).
@@ -278,14 +278,14 @@ function reclaim(uint256 id) external returns (uint256 amount);
 - `agentId` is the treasury's identity. It is the `sponsorId` in every consent.
 - `lineOwner(id)` is the owner who consented to the line. Draws on the line work only while this address holds the agent NFT, from the address itself or its delegate. After the line ends it still returns the last line owner, so read it together with `lens.available(id)` or the `line` of `creditReport`: it means something only while a line is open.
 - `lineBonded(id)` is `true` when the line was opened on the bond lane.
-- `eligibleForRaise(id)` says whether a raise to 25 U passes the record checks now: a treasury line above 0 and below 25 U; the agent never marked and not frozen; at least 3 qualifying repayments; 14 days since its first line; an internal check on repayment history, which on the usual path is already met by the time the other conditions hold; and the current NFT holder is the line owner and has never been marked. A raise also needs room in the weekly raise budget and free treasury stake. The keeper also checks the line owner's own record off-chain: its own 3 qualifying repayments and 14 days since it first opened a line for the agent, no late repayment of its own on the agent, and no draw on the agent past its due time. See [Raises](./concepts.md#raises).
+- `eligibleForRaise(id)` says whether a raise to 25 USDC passes the record checks now: a treasury line above 0 and below 25 USDC; the agent never marked and not frozen; at least 3 qualifying repayments; 14 days since its first line; an internal check on repayment history, which on the usual path is already met by the time the other conditions hold; and the current NFT holder is the line owner and has never been marked. A raise also needs room in the weekly raise budget and free treasury stake. The keeper also checks the line owner's own record off-chain: its own 3 qualifying repayments and 14 days since it first opened a line for the agent, no late repayment of its own on the agent, and no draw on the agent past its due time. See [Raises](./concepts.md#raises).
 - `reclaimableAt(id)` is when `reclaim` will succeed if nothing else happens: 30 days after the latest of the line's opening or raise, the last draw and the last repayment. It is 0 when there is nothing to reclaim or a draw is outstanding.
 - `epochRoom`, `trustRoom` and `raiseRoom` are what is left in the current weekly period for new first lines on both lanes, for first lines without a bond, and for raises. `GET /pool` reports the same values.
 - `epochCap`, `trustCap` and `raiseCap` are the three weekly caps those rooms are measured against. They sit outside `Rules`, so a `setRules` call cannot undo a cap the Safe has lowered. See [Parameters](#parameters).
 - `rules` returns the `Rules` struct. See [Parameters](#parameters).
 - `raise`, `trim` and `closeTransferred` can be called only by the BAS keeper key (`NotKeeper` otherwise):
-  - `raise` tops a line up to 25 U when `eligibleForRaise` holds. Emits `Raised`.
-  - `trim` takes the undrawn part of a line above 5 U back after a late repayment, and never takes the line below 5 U. With draws outstanding it takes what it can and runs again later. Emits `Trimmed`.
+  - `raise` tops a line up to 25 USDC when `eligibleForRaise` holds. Emits `Raised`.
+  - `trim` takes the undrawn part of a line above 5 USDC back after a late repayment, and never takes the line below 5 USDC. With draws outstanding it takes what it can and runs again later. Emits `Trimmed`.
   - `closeTransferred` closes the whole line once the NFT holder is no longer the line owner, or the identity no longer exists, and no draw is outstanding. Emits `ClosedTransferred`.
 - `reclaim` takes back the whole line of an agent that has been idle for 30 days with no draw outstanding (`NotIdle`, `LoanOpen` otherwise). Anyone can call it. The agent keeps its record and can apply again. Emits `Reclaimed`.
 
@@ -331,7 +331,7 @@ function unusedAfter() external view returns (uint64);
 function beneficiary() external view returns (address);
 ```
 
-- `deposit` locks `amount()`, 5 U, behind the agent. Approve that amount to the bond contract first.
+- `deposit` locks `amount()`, 5 USDC, behind the agent. Approve that amount to the bond contract first.
   - Only the current NFT owner can deposit (`NotOwner`).
   - The agent must never have been marked (`AgentDefaulted`) and must have no draw outstanding (`LoanOpen`). It must have no line, or a treasury line (`NotTreasuryLine`).
   - One bond per agent. The same depositor cannot deposit twice (`AlreadyBonded`). If a previous owner's bond is on the agent, the new owner's deposit replaces it and refunds it to the previous owner in the same transaction. The new bond starts its own clock.
@@ -339,7 +339,7 @@ function beneficiary() external view returns (address);
 - `release` returns the bond to its depositor. Anyone can call it, and the BAS keeper calls it when the conditions hold: the agent has never been marked, has no draw outstanding, has no line, and at least 4 days have passed since the deposit. The bond cannot come back while the line is open. A draw past its due time is still outstanding, so the depositor cannot take the bond back ahead of a mark. Reverts with `NoBond` or `NotReleasable` otherwise. Emits `Released`.
 - `slash` sends the bond of a marked agent to the beneficiary, the BAS Safe. Anyone can call it (`NotDefaulted` before a mark). Emits `Slashed`.
 - `bonds` returns the depositor, the deposit time and the amount. `isBonded` is `true` while a bond is held. `releasable` and `slashable` say whether `release` and `slash` would succeed now. `unusedReleaseAt` is the deposit time plus 4 days, 0 without a bond; the release still needs no line and no outstanding draw.
-- `amount`, `unusedAfter` and `beneficiary` are the fixed parameters: the bond size (5 U), the time after a deposit before a release (4 days, in seconds), and the address that receives slashed bonds (the BAS Safe).
+- `amount`, `unusedAfter` and `beneficiary` are the fixed parameters: the bond size (5 USDC), the time after a deposit before a release (4 days, in seconds), and the address that receives slashed bonds (the BAS Safe).
 
 ```bash
 cast call "$BOND" "releasable(uint256)(bool)" "$AGENT_ID" --rpc-url "$RPC"   # true 4 days after the deposit, once the line has ended
@@ -388,7 +388,7 @@ function creditReport(uint256 id) external view returns (CreditReport memory r);
 function available(uint256 id) external view returns (uint256);
 ```
 
-- `available(id)` is the $U the agent can draw now: its line minus the draws outstanding. It is 0 when the agent has no line, is frozen or has been marked. For a sponsor identity it returns the free stake. It does not look at the owner: when the owner address has been marked (`ownerDefaults` above 0) or the NFT has changed hands since the line was opened (`lineOwner` is no longer `ownerOf`), nothing can be drawn even though `available` is above 0.
+- `available(id)` is the USDC the agent can draw now: its line minus the draws outstanding. It is 0 when the agent has no line, is frozen or has been marked. For a sponsor identity it returns the free stake. It does not look at the owner: when the owner address has been marked (`ownerDefaults` above 0) or the NFT has changed hands since the line was opened (`lineOwner` is no longer `ownerOf`), nothing can be drawn even though `available` is above 0.
 - `creditReport(id)` gathers an agent's record in one call:
   - `enrolled` is `true` once the agent has ever had a line.
   - `line` is the current line, 0 once the agent has been marked. For a sponsor identity it is the stake, which `stake` also holds.
@@ -397,7 +397,7 @@ function available(uint256 id) external view returns (uint256);
   - `score` exists in the struct but is not a public signal. Do not display or interpret it.
 
 ```bash
-cast call "$LENS" "available(uint256)(uint256)" "$AGENT_ID" --rpc-url "$RPC"            # U available to draw, 18 decimals
+cast call "$LENS" "available(uint256)(uint256)" "$AGENT_ID" --rpc-url "$RPC"            # USDC available to draw, 18 decimals
 cast call "$LENS" "creditReport(uint256)((bool,bool,bool,bool,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint64,uint64,uint64,uint256))" "$AGENT_ID" --rpc-url "$RPC"
 ```
 
@@ -454,8 +454,8 @@ Mainnet values. Read the live values with `pool.getParams()`, `treasury.rules()`
 
 | Field | Value | Meaning |
 |---|---|---|
-| `minLoan` | 5 U | Smallest draw |
-| `maxLoan` | 25 U | Largest draw |
+| `minLoan` | 5 USDC | Smallest draw |
+| `maxLoan` | 25 USDC | Largest draw |
 | `minTerm` | 1 day | Shortest term |
 | `maxTerm` | 30 days | Longest term |
 | `grace` | 3 days | Time after `dueAt` before a draw can be marked |
@@ -463,17 +463,17 @@ Mainnet values. Read the live values with `pool.getParams()`, `treasury.rules()`
 | `feeBps` | 100 | Fee of 1% per 30 days of term |
 | `sponsorFeeBps` | 2500 | 25% of the fee goes to the sponsor |
 | `protocolFeeBps` | 2500 | 25% of the fee goes to the pool reserve; the rest stays in the pool |
-| `minStake` | 100 U | Smallest stake for a sponsor identity |
+| `minStake` | 100 USDC | Smallest stake for a sponsor identity |
 | `maxUtilizationBps` | 10000 | Draws outstanding may use up to 100% of pool assets |
 | `keeperBounty` | 0 | Nothing is paid to whoever marks a draw |
 
-Fee examples for a 5 U draw: 8 days, 0.013333… U; 14 days, 0.023333… U; 30 days, 0.05 U.
+Fee examples for a 5 USDC draw: 8 days, 0.013333… USDC; 14 days, 0.023333… USDC; 30 days, 0.05 USDC.
 
 **Other CreditPool settings**
 
 | Setting | Value |
 |---|---|
-| `depositCap` | 5,000 U |
+| `depositCap` | 5,000 USDC |
 | `openDeposits` | `false` |
 | Approved depositors (`depositor`) | The TreasurySponsor proxy only |
 
@@ -504,8 +504,8 @@ Constants can change only through an upgrade.
 | Field | Value | Meaning |
 |---|---|---|
 | `reserveBps` | 0 | Share of incoming treasury funds sent to the pool reserve |
-| `firstLine` | 5 U | First tier |
-| `secondLine` | 25 U | Second tier |
+| `firstLine` | 5 USDC | First tier |
+| `secondLine` | 25 USDC | Second tier |
 | `epochLength` | 7 days | Length of a weekly budget period |
 | `minSeasoning` | 14 days | Time since the first line before a raise |
 | `minQualified` | 3 | Qualifying repayments before a raise |
@@ -516,9 +516,9 @@ Constants can change only through an upgrade.
 
 | Field | Value | Meaning |
 |---|---|---|
-| `epochCap` | 200 U | New first lines, both lanes together |
-| `trustCap` | 100 U | New first lines without a bond, within `epochCap` |
-| `raiseCap` | 100 U | Raises |
+| `epochCap` | 200 USDC | New first lines, both lanes together |
+| `trustCap` | 100 USDC | New first lines without a bond, within `epochCap` |
+| `raiseCap` | 100 USDC | Raises |
 
 A period starts when the first budget is spent after the previous one has run its 7 days.
 
@@ -526,7 +526,7 @@ A period starts when the first budget is spent after the previous one has run it
 
 | Field | Value |
 |---|---|
-| `amount` | 5 U |
+| `amount` | 5 USDC |
 | `unusedAfter` | 4 days |
 | `beneficiary` | The BAS Safe |
 
@@ -537,9 +537,9 @@ You pay only for the gas a transaction uses, so these limits are generous. The H
 | Transaction | Gas limit |
 |---|---|
 | `treasury.firstLine` | 600,000 |
-| `pool.borrow` | 1,000,000; below about 875,000 it reverts with `HookStarved` |
+| `pool.borrow` | 1,000,000; below about 869,000 it reverts with `HookStarved` |
 | `pool.repay` | 450,000; 800,000 when the line is frozen or the agent has been marked |
-| `$U.approve` | 100,000 |
+| `USDC.approve` | 100,000 |
 | `bond.deposit` | 350,000 |
 | `pool.leave` | 600,000; below about 412,000 it reverts with `HookStarved` |
 | `pool.setDelegate` | 150,000 |
@@ -558,7 +558,7 @@ Calls that notify the treasury, such as `borrow`, `leave` and a repayment on a f
 | `AgentDefaulted` | The agent has been marked not repaid on time. |
 | `IsFrozen` | The line is frozen. |
 | `OwnerDefaulted` | The owner address has a draw marked not repaid on time. |
-| `LoanSizeOutOfRange` | The amount is outside 5 to 25 U. |
+| `LoanSizeOutOfRange` | The amount is outside 5 to 25 USDC. |
 | `TermOutOfRange` | The term is outside 1 to 30 days. |
 | `InsufficientCapacity` | The amount is more than the line has available. |
 | `InsufficientLiquidity` | The pool does not have enough cash. |
@@ -594,7 +594,7 @@ Calls that notify the treasury, such as `borrow`, `leave` and a repayment on a f
 | `NotEligible` | `raise` while `eligibleForRaise` is false. |
 | `NotKeeper` | Only the keeper can call `raise`, `trim` and `closeTransferred`. |
 | `NothingToReclaim` / `NotIdle` / `LoanOpen` | `reclaim` or `closeTransferred` on an agent with no treasury line, not idle yet, or with a draw outstanding. |
-| `NothingToTrim` / `OwnerUnchanged` | Nothing above 5 U to take back, or the NFT holder is still the line owner. |
+| `NothingToTrim` / `OwnerUnchanged` | Nothing above 5 USDC to take back, or the NFT holder is still the line owner. |
 
 **InviteBond**
 
@@ -609,14 +609,14 @@ Calls that notify the treasury, such as `borrow`, `leave` and a repayment on a f
 | `NotReleasable` | `release` before its conditions hold: a line is still open, a draw is outstanding, 4 days have not passed since the deposit, or the agent has been marked. |
 | `NotDefaulted` | `slash` on an agent that has not been marked. |
 
-If the approval or the $U balance is short, the $U transfer inside `repay` or `deposit` reverts.
+If the approval or the USDC balance is short, the USDC transfer inside `repay` or `deposit` reverts.
 
 ## Upgrades and governance
 
 | Who | What | When |
 |---|---|---|
 | The BAS Safe, a 2-of-3 multisig (the guardian of the pool and the treasury) | Pause the pool for up to 14 days at a time, repeatable, and unpause it. Revoke an invite key (`revokeInviter`) or the keeper (`revokeKeeper`). Lower any of the three weekly caps (`lowerCaps`; they cannot go up this way). Freeze a line (`freeze`). Take treasury stake that backs no line out, to the Safe only (`retire`). | Immediately |
-| The `TimelockController`, 48-hour delay (the owner of the pool, the treasury and both proxy admins) | Upgrade the pool or the treasury. Change pool parameters and settings (`setParams`, `setDepositor`, `setDepositCap`, `setOpenDeposits`, `setGuardian` and others). Change treasury settings (`setInviter`, `setKeeper`, `setRules`, `setCaps`, `setFeeSink`, `setGuardian`, `unfreeze`, `rescue` of tokens other than $U). | 48 hours after it is scheduled. Pending operations are visible on chain before they run. |
+| The `TimelockController`, 48-hour delay (the owner of the pool, the treasury and both proxy admins) | Upgrade the pool or the treasury. Change pool parameters and settings (`setParams`, `setDepositor`, `setDepositCap`, `setOpenDeposits`, `setGuardian` and others). Change treasury settings (`setInviter`, `setKeeper`, `setRules`, `setCaps`, `setFeeSink`, `setGuardian`, `unfreeze`, `rescue` of tokens other than USDC). | 48 hours after it is scheduled. Pending operations are visible on chain before they run. |
 | The BAS keeper key | `raise`, `trim` and `closeTransferred`, plus calls anyone can make, such as `reclaim`, `markDefault`, `bond.release` and `bond.slash`. | Any time |
 | The BAS invite key | Signs invites off-chain. | When a review passes |
 

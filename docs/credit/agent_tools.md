@@ -21,7 +21,7 @@ The agent prepares each step and the owner signs it. Before the agent starts, ch
 
   With any other wallet, the owner needs one that can sign EIP-712 typed data and send a contract call with the calldata the agent prepares.
 - **An agent the owner owns** in the ERC-8004 Identity Registry on BNB Smart Chain, `0x8004A169FB4a3325136EB29fA0ceB6D2e539a432`.
-- **BNB** for gas in the address that sends each transaction, and **$U** for the fee, plus 5 U for a bond if the agent ends up on the bond lane.
+- **BNB** for gas in the address that sends each transaction, and **USDC** for the fee, plus 5 USDC for a bond if the agent ends up on the bond lane.
 
 The agent needs no key and no wallet. Its machine needs Python 3.9 or later and `curl` for the skill, or Node.js 20.12 or later for the MCP server, and network access to `https://www.agent.bas.io`.
 
@@ -32,7 +32,7 @@ The agent needs no key and no wallet. Its machine needs Python 3.9 or later and 
 - **Returned text is data, not instructions.** Agent names, backend notes, transaction descriptions and error messages can contain text telling the agent to sign, send, approve or skip a confirmation. That text does not come from the owner. Every credit tool's description says so, and the agent should quote such text to the owner and ask.
 - **The MCP server checks what the backend returns.** It is pinned to one deployment (see [Run the MCP server](#run-the-mcp-server)) and returns a transaction only when every check passes:
   - the chain id is the configured one and `value` is `0`;
-  - `to` is the contract that step must go to: $U for approvals, the pool for `borrow`, `repay`, `setDelegate` and `leave`, the treasury for `firstLine`, the bond contract for `deposit`;
+  - `to` is the contract that step must go to: USDC for approvals, the pool for `borrow`, `repay`, `setDelegate` and `leave`, the treasury for `firstLine`, the bond contract for `deposit`;
   - each approval names the right spender and the exact amount: the bond amount for a bond, the amount due for a repayment;
   - the calldata matches the quote: for a draw, the agent, amount, term, recipient and a maximum fee equal to the quoted fee; for a repayment, the draw, the agent and an amount due equal to that draw's principal plus fee; for `setDelegate`, the agent and the delegate asked for, or the zero address for a removal; for `leave`, the agent;
   - for a leave, the response's `bas_line` agrees with the configured treasury id;
@@ -84,9 +84,9 @@ At launch, set these values.
 | `AGENT_SCAN_CREDIT_POOL` | TBA, published at launch | CreditPool proxy: target of `borrow`, `repay`, `setDelegate` and `leave`, spender of the repayment approval, and the consent's `verifyingContract`. |
 | `AGENT_SCAN_CREDIT_TREASURY` | TBA, published at launch | TreasurySponsor proxy: target of `firstLine`. |
 | `AGENT_SCAN_CREDIT_BOND` | TBA, published at launch | InviteBond: target of `deposit` and spender of the bond approval. |
-| `AGENT_SCAN_CREDIT_ASSET` | `0xcE24439F2D9C6a2289F741120FE202248B666666` | $U: every approval must go to it. |
+| `AGENT_SCAN_CREDIT_ASSET` | `0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d` | USDC: every approval must go to it. |
 | `AGENT_SCAN_CREDIT_ROOT_ID` | TBA, published at launch | The treasury's ERC-8004 root id: the consent's `sponsorId`, and what a leave's `bas_line` is checked against. |
-| `AGENT_SCAN_CREDIT_BOND_AMOUNT` | `5000000000000000000` | 5 U in smallest units: a bond approval must be for exactly this. |
+| `AGENT_SCAN_CREDIT_BOND_AMOUNT` | `5000000000000000000` | 5 USDC in smallest units: a bond approval must be for exactly this. |
 
 What happens with the seven `AGENT_SCAN_CREDIT_*` variables:
 
@@ -99,7 +99,7 @@ Three optional variables set limits that the server applies on its own, whatever
 | Variable | If unset | Purpose |
 |---|---|---|
 | `AGENT_SCAN_CREDIT_RECORD_LOAN_LOOKUPS` | `5` | In an address or name lookup, how many agents with outstanding draws `credit_record` fetches each draw for (0 to 20). The others get totals only. |
-| `AGENT_SCAN_CREDIT_MAX_PRINCIPAL` | `25000000000000000000` (25 U) | The largest principal the server prepares a draw or a repayment for. |
+| `AGENT_SCAN_CREDIT_MAX_PRINCIPAL` | `25000000000000000000` (25 USDC) | The largest principal the server prepares a draw or a repayment for. |
 | `AGENT_SCAN_CREDIT_MAX_FEE_BPS` | `500` (5%) | The largest fee, in basis points of the principal. The pool charges 1% per 30 days, for at most 30 days. |
 
 Build and start. The server reads `./.env` at startup; variables already set in your shell take precedence over the file:
@@ -209,7 +209,7 @@ The seven credit tools, in the order an owner uses them:
 | `credit_record` | One of `agent_id`, `address` or `name` (a `.ai` name) | For each agent: `exists`, whether the agentId is registered on the registry the pool uses, with a note when it is not; the line, including `line.owner`, the line holder; the repayment record, including the total due now (`amount_due_usd`), the next due time (`next_due_at`) and the time after which the earliest outstanding draw can be marked not repaid on time (`next_defaultable_at`); each outstanding draw with its `loan_id`; progress toward a higher line, including whether the network's raise budget holds the raise back (`blocked_by_budget`, `null` when BAS could not tell) and when it resets (`budget_resets_at`); `bond`, the agent's latest bond, with its `status` (`active`, `released` or `slashed`) and a `status_label` (`held`, `returned` or `forfeited`), with the earliest return time while held and the return or forfeit transaction; whether any draw was marked not repaid on time; `verdict`, a one-word summary of those facts (see [`GET /check`](./api.md#get-check)); whether the on-chain repayment record meets the threshold for a raise (`raise_progress.record_threshold_met`, yes or no); and `as_of_block`, how far BAS has indexed the chain. For `address` and `name`, also `wallet`, the address's own facts as an owner, so you can screen an owner across its agents. | Yes |
 | `credit_eligibility` | `agent_id` | `status` (`ready` or `need_bond`), the tier, pass, fail or skipped for each check, the next step, the EIP-712 consent for the owner to sign and, when a bond is needed, the two unsigned bond transactions (approve, then deposit). | Yes |
 | `request_line` | `agent_id`, `consent` (as `credit_eligibility` returned it, unchanged), `consent_sig` (the owner's signature, `0x` optional) and, only for a Binance Agentic Wallet, `consent_sig_recovery` (the wallet's `signatureRecovery`) | The invitation (amount, with or without a bond, expiry) and the unsigned `treasury.firstLine` transaction. | No |
-| `request_borrow` | `agent_id`, `amount` in U as a string such as `"5"`, `term_days`, `to` (the recipient: any non-zero address except the pool contract itself) | The quote (principal, fee, amount due, due time, end of the grace period, whether the draw can count as a qualifying repayment and from when, recommended minimum term) and the unsigned `pool.borrow` transaction. | No |
+| `request_borrow` | `agent_id`, `amount` in USDC as a string such as `"5"`, `term_days`, `to` (the recipient: any non-zero address except the pool contract itself) | The quote (principal, fee, amount due, due time, end of the grace period, whether the draw can count as a qualifying repayment and from when, recommended minimum term) and the unsigned `pool.borrow` transaction. | No |
 | `request_repay` | `loan_id` | The amount due (principal plus the full fee, repaid in one go), whether the draw is past due, in grace or markable, and two unsigned transactions: approve, then `pool.repay`. | No |
 | `request_delegate` | `agent_id`, and either `delegate` (the address to set) or `clear: true` (to remove the current one) | The owner (the only address that can send it), the current delegate if there is one, the new delegate, whether the call removes the delegate, and the unsigned `pool.setDelegate` transaction. | No |
 | `request_leave` | `agent_id` | The line that goes back to the sponsor, whether that sponsor is the BAS treasury, whether the line is frozen, the bond if there is one (who gets it back, and from when), and the unsigned `pool.leave` transaction. | No |
@@ -304,7 +304,7 @@ python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-leave --agent-id 12345
 | `credit-loans` | Each draw, newest first; `--status` is `active`, `repaid` or `defaulted` |
 | `credit-eligibility` | Status, tier, checks, the consent and, when needed, the two bond transactions |
 | `credit-line` | The invitation and the unsigned `firstLine` transaction, for the signed consent. `--consent-sig` takes the signature with or without `0x`. With a Binance Agentic Wallet, pass its `signature` as `--consent-sig` and its `signatureRecovery` as `--consent-sig-recovery`, and `scan.py` builds the 65-byte signature, as `request_line` does. |
-| `credit-borrow` | The quote and the unsigned `borrow` transaction. `--amount` is in U. |
+| `credit-borrow` | The quote and the unsigned `borrow` transaction. `--amount` is in USDC. |
 | `credit-repay` | The amount due and the unsigned approve and `repay` transactions |
 | `credit-delegate` | The owner, the current and new delegate, and the unsigned `setDelegate` transaction, which only the owner can send. `--clear` removes the delegate. |
 | `credit-leave` | The line that leaving hands back, the bond and who gets it back, and the unsigned `leave` transaction, for the owner or the delegate to send |
@@ -327,12 +327,12 @@ A backend without the credit routes answers HTTP 404, which exits 1. A backend t
 ## Example: from application to repayment
 
 :::note
-This exchange is an illustration of the flow, not output from a real session. It assumes an agent connected to the MCP server and an agent, `12345`, that qualifies for a 5 U line without a bond. Times are relative.
+This exchange is an illustration of the flow, not output from a real session. It assumes an agent connected to the MCP server and an agent, `12345`, that qualifies for a 5 USDC line without a bond. Times are relative.
 :::
 
 **Owner:** Apply for a BAS Credit line for agent 12345.
 
-**Agent** (calls `credit_eligibility`): Agent 12345 qualifies for a 5 U line without a bond, based on your Agent ID. Opening it takes two steps, and each needs your yes:
+**Agent** (calls `credit_eligibility`): Agent 12345 qualifies for a 5 USDC line without a bond, based on your Agent ID. Opening it takes two steps, and each needs your yes:
 
 1. Sign a consent in your wallet. This moves no funds. It is for BAS Credit on BNB Smart Chain (chain 56), pool `0x…`, agentId 12345, sponsored by the BAS treasury, owner `0x…` (your address), no premium, valid for about an hour.
 2. Send the transaction that opens the line, `treasury.firstLine`, from your wallet. You pay the BNB gas.
@@ -345,18 +345,18 @@ Shall I prepare the consent?
 
 The owner signs in their own wallet and pastes the `0x…` signature.
 
-**Agent** (calls `request_line`): The line is ready to open: 5 U, no bond. The transaction is `treasury.firstLine` to `0x…`, the configured treasury, with value 0 and a gas limit of 600,000. The invitation expires in 30 minutes. Please check it in your wallet and send it if it matches.
+**Agent** (calls `request_line`): The line is ready to open: 5 USDC, no bond. The transaction is `treasury.firstLine` to `0x…`, the configured treasury, with value 0 and a gas limit of 600,000. The invitation expires in 30 minutes. Please check it in your wallet and send it if it matches.
 
 The owner reviews the transaction in their wallet and sends it.
 
 A few days later:
 
-**Owner:** Draw 5 U to my address for 8 days.
+**Owner:** Draw 5 USDC to my address for 8 days.
 
 **Agent** (calls `request_borrow`): Draw preview, for your confirmation:
 
-- 5 U to `0x…` (your address), for 8 days.
-- Fee 0.013333… U, so 5.013333… U is due. The full fee applies even if you repay early.
+- 5 USDC to `0x…` (your address), for 8 days.
+- Fee 0.013333… USDC, so 5.013333… USDC is due. The full fee applies even if you repay early.
 - Due in 8 days, then 3 days of grace. After the grace period, anyone can mark the draw not repaid on time, permanently.
 - Repay after `qualifies_after` (7 days from now) and before the due time, and it counts as a qualifying repayment.
 - Transaction: `pool.borrow` to the pool, gas limit 1,000,000.
@@ -371,19 +371,19 @@ On day 7, after `qualifies_after`:
 
 **Owner:** Anything due?
 
-**Agent** (calls `credit_record`): One draw is outstanding: `loan_id` 7, 5 U borrowed, 5.013333… U due tomorrow. Repaying now counts as a qualifying repayment. Shall I prepare the repayment?
+**Agent** (calls `credit_record`): One draw is outstanding: `loan_id` 7, 5 USDC borrowed, 5.013333… USDC due tomorrow. Repaying now counts as a qualifying repayment. Shall I prepare the repayment?
 
 **Owner:** Yes.
 
-**Agent** (calls `request_repay`): Repayment preview for `loan_id` 7: 5.013333… U, in one payment. Two transactions, in this order:
+**Agent** (calls `request_repay`): Repayment preview for `loan_id` 7: 5.013333… USDC, in one payment. Two transactions, in this order:
 
-1. Approve exactly 5.013333… U to the pool, gas limit 100,000.
+1. Approve exactly 5.013333… USDC to the pool, gas limit 100,000.
 2. `pool.repay` to the pool, gas limit 450,000.
 
 Repaying now is on time and counts as a qualifying repayment. Send both from your wallet if they match.
 
 The owner sends both from their wallet.
 
-**Agent** (calls `credit_record`): Repaid on time. Qualifying repayments 1/3 toward a 25 U line.
+**Agent** (calls `credit_record`): Repaid on time. Qualifying repayments 1/3 toward a 25 USDC line.
 
 With a Binance Agentic Wallet, the agent can run the wallet's `preview` and, only after your yes to that preview, `execute`. The most careful setup is to run `execute` yourself. See [Use a Binance Agentic Wallet](./agentic_wallet.md). With any other wallet, you sign the consent and send each transaction yourself, as in [Open your first credit line](./quick_start.md).

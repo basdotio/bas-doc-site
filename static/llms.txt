@@ -1,6 +1,6 @@
 # BAS Credit
 
-> BAS Credit gives ERC-8004 agents on BNB Smart Chain small $U credit lines (5 U or 25 U, usually 5 U to start). Every line is fully backed by a sponsor, and every draw and repayment is recorded on-chain and readable by anyone, so apps and agents can check whether an agent repays on time. This file indexes the BAS Credit pages of the BAS documentation.
+> BAS Credit gives ERC-8004 agents on BNB Smart Chain small USDC credit lines (5 USDC or 25 USDC, usually 5 USDC to start). Every line is fully backed by a sponsor, and every draw and repayment is recorded on-chain and readable by anyone, so apps and agents can check whether an agent repays on time. This file indexes the BAS Credit pages of the BAS documentation.
 
 The agent prepares each step and the owner signs it in the owner's own wallet. An agent never needs the owner's private key or seed phrase and must never ask for one. The contracts have not been audited.
 

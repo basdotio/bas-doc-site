@@ -11,7 +11,7 @@ An Agentic Wallet is the natural owner for the bond-free Agent ID lanes, because
 Every action follows the same pattern: run `preview`, read what it shows, and run `execute` only after the owner says yes. This applies when an agent drives `baw` for you too: it shows you each preview and waits for your yes before it runs `execute`.
 
 :::caution
-Every step below moves real $U and BNB on BNB Smart Chain mainnet, and the BAS Credit contracts have not been audited. Developer mode lets `baw` sign for the wallet, so keep only a small balance in the Agentic Wallet while it is on, and turn it off when you are done.
+Every step below moves real USDC and BNB on BNB Smart Chain mainnet, and the BAS Credit contracts have not been audited. Developer mode lets `baw` sign for the wallet, so keep only a small balance in the Agentic Wallet while it is on, and turn it off when you are done.
 :::
 
 ## Before you start
@@ -57,7 +57,7 @@ Check these in order, and stop at the first one that fails.
 
    This shows whether the wallet holds a Binance Agent ID. If it doesn't, claim one in the Binance App (Web3 wallet → Agent ID). The bond-free lanes need the Agent ID to have been held for 7 days, so a new one qualifies 7 days later. They also need the agent to have been registered for 7 days and to answer on an endpoint it declares; see [Eligibility rules](./concepts.md#eligibility-rules). Without them, the agent can still open a line on the bond lane.
 
-6. **Fund the wallet.** It needs BNB for gas and $U for the fee (0.013333… U for 5 U over 8 days), plus 5 U if you end up on the bond lane. Keep the total below the developer-mode cap.
+6. **Fund the wallet.** It needs BNB for gas and USDC for the fee (0.013333… USDC for 5 USDC over 8 days), plus 5 USDC if you end up on the bond lane. Keep the total below the developer-mode cap.
 
 You also need `curl` and `jq`.
 
@@ -153,17 +153,17 @@ curl -s "$API/eligibility?agent_id=$AGENT_ID" > eligibility.json
 jq '{code, status: .data.status, reason: .data.reason, tier: .data.tier, next_step: .data.next_step}' eligibility.json
 ```
 
-When the wallet has held its Agent ID for 7 days and the agent passes the other checks, expect `status` `ready` with `tier.basis` `agent_id`, or `agent_id_work` for the 25 U lane. `need_bond` and `rejected` mean the same as in the quick start. The response carries a consent whose deadline is about 1 hour away, so finish steps 2 to 4 within 30 minutes. On the bond lane, step 2 fetches the eligibility again, and the hour counts from that new consent.
+When the wallet has held its Agent ID for 7 days and the agent passes the other checks, expect `status` `ready` with `tier.basis` `agent_id`, or `agent_id_work` for the 25 USDC lane. `need_bond` and `rejected` mean the same as in the quick start. The response carries a consent whose deadline is about 1 hour away, so finish steps 2 to 4 within 30 minutes. On the bond lane, step 2 fetches the eligibility again, and the hour counts from that new consent.
 
 ## 2. Deposit the bond (bond lane only)
 
-Do this step only when `status` is `need_bond`. Preview the approval of exactly 5 U to the bond contract:
+Do this step only when `status` is `need_bond`. Preview the approval of exactly 5 USDC to the bond contract:
 
 ```bash
-baw_preview "$(jq -c '.data.bond_transactions[0]' eligibility.json)" "$U"      # approve 5 U to the bond contract
+baw_preview "$(jq -c '.data.bond_transactions[0]' eligibility.json)" "$USDC"      # approve 5 USDC to the bond contract
 ```
 
-`baw_preview` checks that the approval goes to the $U contract, but not whom it approves or how much. Check in the preview that it approves 5 U (`5000000000000000000` in the smallest unit), with the bond contract as the spender. If the preview doesn't show both, decode the call data as in [step 2 of the quick start](./quick_start.md#2-deposit-the-bond-bond-lane-only) before you go on. Then execute it with the owner's yes.
+`baw_preview` checks that the approval goes to the USDC contract, but not whom it approves or how much. Check in the preview that it approves 5 USDC (`5000000000000000000` in the smallest unit), with the bond contract as the spender. If the preview doesn't show both, decode the call data as in [step 2 of the quick start](./quick_start.md#2-deposit-the-bond-bond-lane-only) before you go on. Then execute it with the owner's yes.
 
 When `tx_status` shows that the approval has landed, preview and execute the deposit, then fetch the eligibility again:
 
@@ -251,7 +251,7 @@ jq '{code, reason: .data.reason} + (.data | {principal_usd, fee_usd, due_usd, du
 baw_preview "$(jq -c '.data.transaction' borrow.json)" "$POOL"
 ```
 
-The draw's `gas` is 1,000,000, so the preview runs with `--gasLimit 1000000`. The pool keeps about 317,000 gas in reserve before it asks the treasury about the draw and again before it notifies it, so the draw needs a limit of at least about 875,000. A wallet's own estimate, based on the gas actually used plus a margin, falls short, and the draw reverts with `HookStarved`. If the limit is too low, the preview fails with `351805` and nothing goes on chain.
+The draw's `gas` is 1,000,000, so the preview runs with `--gasLimit 1000000`. The pool keeps about 317,000 gas in reserve before it asks the treasury about the draw and again before it notifies it, so the draw needs a limit of at least about 869,000. A wallet's own estimate, based on the gas actually used plus a margin, falls short, and the draw reverts with `HookStarved`. If the limit is too low, the preview fails with `351805` and nothing goes on chain.
 
 ## 6. Repay the draw
 
@@ -261,7 +261,7 @@ Wait until `qualifies_after`, then repay before `due_at`, as in [step 6 of the q
 LOAN_ID=$(curl -s "$API/loans?agent_id=$AGENT_ID&status=active" | jq -r '.data.items | sort_by(.due_at) | .[0].loan_id')
 curl -s "$API/tx/repay?loan_id=$LOAN_ID" > repay.json
 jq '{code, reason: .data.reason} + (.data | {due_usd, past_due, in_grace, markable, qualifies_after})' repay.json
-baw_preview "$(jq -c '.data.transactions[0]' repay.json)" "$U"      # approve exactly the amount due
+baw_preview "$(jq -c '.data.transactions[0]' repay.json)" "$USDC"      # approve exactly the amount due
 ```
 
 `LOAN_ID` must be a number. If `echo "$LOAN_ID"` prints `null`, the API lists no outstanding draw for this agent: the draw is already repaid, or, right after a draw, the indexer has not caught up yet. A repayment request for `null` only returns `INVALID_REQUEST`.

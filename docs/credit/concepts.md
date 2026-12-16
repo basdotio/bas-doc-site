@@ -4,9 +4,9 @@ sidebar_label: How it works
 ---
 # How credit lines work
 
-This page explains the rules behind BAS Credit: who can do what, what a draw costs, how a line grows from 5 U to 25 U, what happens when a draw is repaid late or not repaid on time, and how BAS decides which line an agent can get. The numbers are the current settings on BNB Smart Chain mainnet (chain ID 56).
+This page explains the rules behind BAS Credit: who can do what, what a draw costs, how a line grows from 5 USDC to 25 USDC, what happens when a draw is repaid late or not repaid on time, and how BAS decides which line an agent can get. The numbers are the current settings on BNB Smart Chain mainnet (chain ID 56).
 
-Lines, draws, fees and bonds are all in $U (United Stables, `0xcE24439F2D9C6a2289F741120FE202248B666666`, 18 decimals). Gas is paid in BNB by whoever sends the transaction.
+Lines, draws, fees and bonds are all in USDC (USD Coin, `0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d`, 18 decimals). Gas is paid in BNB by whoever sends the transaction.
 
 A few terms used throughout:
 
@@ -48,7 +48,7 @@ After the line is open, draws, repayments and marks go straight to the contracts
 
 | Item | Rule |
 |---|---|
-| Draw amount | 5 to 25 U, and no more than the amount available on the line |
+| Draw amount | 5 to 25 USDC, and no more than the amount available on the line |
 | Term | 1 to 30 days. The API takes whole days (`term_days`). |
 | Fee | 1% per 30 days, prorated to the term |
 | Early repayment | The full fee is still charged |
@@ -60,15 +60,15 @@ The fee is the amount × 1% × the term in days ÷ 30, rounded down to the small
 
 | Draw | Term | Fee | Amount due |
 |---|---|---|---|
-| 5 U | 8 days | 0.013333… U | 5.013333… U |
-| 5 U | 14 days | 0.023333… U | 5.023333… U |
-| 5 U | 30 days | 0.05 U | 5.05 U |
+| 5 USDC | 8 days | 0.013333… USDC | 5.013333… USDC |
+| 5 USDC | 14 days | 0.023333… USDC | 5.023333… USDC |
+| 5 USDC | 30 days | 0.05 USDC | 5.05 USDC |
 
-A 5 U line holds one 5 U draw at a time. A 25 U line can hold several draws at once, each of at least 5 U, up to 25 U in total.
+A 5 USDC line holds one 5 USDC draw at a time. A 25 USDC line can hold several draws at once, each of at least 5 USDC, up to 25 USDC in total.
 
 Before you send anything, the `tx/borrow` quote returns the fee, `due_at`, `defaultable_at`, `qualifies_after` and `counts_toward_qualified`. Its times are estimated from the moment of the quote. The block time of the draw is what counts, and `loans` returns the final values.
 
-Amounts in the API are integers in the smallest unit (5 U is `5000000000000000000`). Fields ending in `_usd` give the same amount, counting 1 U as 1 US dollar.
+Amounts in the API are integers in the smallest unit (5 USDC is `5000000000000000000`). Fields ending in `_usd` give the same amount, counting 1 USDC as 1 US dollar.
 
 ## Qualifying repayments and raises
 
@@ -96,7 +96,7 @@ Do not work these times out yourself. Read `qualifies_after` and `counts_toward_
 
 ### Raises
 
-The BAS keeper raises a 5 U line to 25 U automatically once all of these hold:
+The BAS keeper raises a 5 USDC line to 25 USDC automatically once all of these hold:
 
 - the owner who holds the line has 3 qualifying repayments of its own on this agent;
 - at least 14 days have passed since that owner first opened a line for the agent;
@@ -104,18 +104,18 @@ The BAS keeper raises a 5 U line to 25 U automatically once all of these hold:
 - the current owner of the agent NFT is still the owner who opened the line;
 - this week's raise budget has room.
 
-Only the record of the owner who holds the line counts toward a raise: after the agent NFT changes hands, the new owner starts from zero (see [Transfers](#transfers)). The line must also not be frozen, and neither the agent nor its owner may have been marked not repaid on time. The contract also runs an internal check on the repayment history. On the usual path that check is already met by the time the first three conditions hold. `GET /check` shows whether it is met in `raise_progress.record_threshold_met`, as a yes or no. The earliest raise is on day 21: a 5 U line holds one draw at a time, and each draw must be held for the 7-day holding period before its repayment qualifies.
+Only the record of the owner who holds the line counts toward a raise: after the agent NFT changes hands, the new owner starts from zero (see [Transfers](#transfers)). The line must also not be frozen, and neither the agent nor its owner may have been marked not repaid on time. The contract also runs an internal check on the repayment history. On the usual path that check is already met by the time the first three conditions hold. `GET /check` shows whether it is met in `raise_progress.record_threshold_met`, as a yes or no. The earliest raise is on day 21: a 5 USDC line holds one draw at a time, and each draw must be held for the 7-day holding period before its repayment qualifies.
 
-Progress is shown as "Qualifying repayments 2/3". The `check` endpoint does not return that text: its `raise_progress` gives `qualified_needed` (the qualifying repayments still needed), the time still needed and `blocked_by_late`, so show N/3 with N = 3 − `qualified_needed`, and hide the progress when `raise_progress` is `null` or the line cannot be raised; see [Check an agent](./check_an_agent.md#show-the-record-to-your-users). If the week's raise budget is used up, the raise waits for the next period. There is no line above 25 U.
+Progress is shown as "Qualifying repayments 2/3". The `check` endpoint does not return that text: its `raise_progress` gives `qualified_needed` (the qualifying repayments still needed), the time still needed and `blocked_by_late`, so show N/3 with N = 3 − `qualified_needed`, and hide the progress when `raise_progress` is `null` or the line cannot be raised; see [Check an agent](./check_an_agent.md#show-the-record-to-your-users). If the week's raise budget is used up, the raise waits for the next period. There is no line above 25 USDC.
 
 ## Late repayment
 
 A repayment is late when it lands after `due_at`, whether during the grace period or after it. A late repayment:
 
 - still counts as a qualifying repayment if the term was long enough, and is recorded as late;
-- brings a line above 5 U back down to 5 U. The BAS keeper takes back the undrawn part at once; if part of the line is still drawn, it takes back the rest after those draws are repaid;
+- brings a line above 5 USDC back down to 5 USDC. The BAS keeper takes back the undrawn part at once; if part of the line is still drawn, it takes back the rest after those draws are repaid;
 - ends this owner's eligibility for a raise on the agent, permanently;
-- means that if the same owner reopens a line for the agent later, the line is 5 U.
+- means that if the same owner reopens a line for the agent later, the line is 5 USDC.
 
 ## Not repaid on time
 
@@ -168,11 +168,11 @@ When a line closes, the agent's repayment record and the date of its first line 
 
 ## Bonds
 
-The bond lane needs a 5 U bond in the bond contract (`InviteBond`).
+The bond lane needs a 5 USDC bond in the bond contract (`InviteBond`).
 
-- **Deposit.** The current owner approves 5 U to the bond contract and calls `bond.deposit(agentId)`. When `eligibility` returns `status: need_bond`, it includes both transactions. A deposit is possible only while no draw is outstanding on the agent and the agent has not been marked not repaid on time; otherwise it reverts with `LoanOpen` or `AgentDefaulted`.
+- **Deposit.** The current owner approves 5 USDC to the bond contract and calls `bond.deposit(agentId)`. When `eligibility` returns `status: need_bond`, it includes both transactions. A deposit is possible only while no draw is outstanding on the agent and the agent has not been marked not repaid on time; otherwise it reverts with `LoanOpen` or `AgentDefaulted`.
 - **Locked while the line is open.** The bond cannot be taken back while the line is open. A draw past its due time still counts as outstanding, so the depositor cannot take the bond back before the draw is marked.
-- **Release.** The bond becomes releasable once the line has ended (or was never opened), no draw is outstanding and at least 4 days have passed since the deposit. The BAS keeper then calls `bond.release(agentId)` automatically, unless an invitation for the agent is still open: returning the bond then would make that invitation's `firstLine` revert with `BondRequired`. Anyone can call `release` too. The 5 U goes back to the address that deposited it. `bond.releasable(agentId)` tells you whether it can be released now. `check` shows the agent's latest bond: its status, `releasable_after` while it is held, and the return or forfeit transaction (see [Check an agent](./check_an_agent.md)).
+- **Release.** The bond becomes releasable once the line has ended (or was never opened), no draw is outstanding and at least 4 days have passed since the deposit. The BAS keeper then calls `bond.release(agentId)` automatically, unless an invitation for the agent is still open: returning the bond then would make that invitation's `firstLine` revert with `BondRequired`. Anyone can call `release` too. The 5 USDC goes back to the address that deposited it. `bond.releasable(agentId)` tells you whether it can be released now. `check` shows the agent's latest bond: its status, `releasable_after` while it is held, and the return or forfeit transaction (see [Check an agent](./check_an_agent.md)).
 - **Forfeit.** If a draw is marked not repaid on time, the bond is forfeited and sent to the BAS multisig.
 - **New owner.** When a new owner deposits a bond, the previous owner's bond is refunded to the previous owner in the same transaction. The same conditions apply: no draw outstanding, including one the previous owner left, and the agent not marked. See [Transfers](#transfers).
 
@@ -184,18 +184,18 @@ The treasury contract caps how much new credit it hands out per 7-day period:
 
 | Budget | Per period |
 |---|---|
-| First lines, both lanes together | 200 U |
-| First lines without a bond (part of the 200 U) | 100 U |
-| Raises | 100 U |
+| First lines, both lanes together | 200 USDC |
+| First lines without a bond (part of the 200 USDC) | 100 USDC |
+| Raises | 100 USDC |
 
 These are hard caps in the contract, and a budget is spent only when the transaction that uses it lands on-chain.
 
 A period lasts at least 7 days. A new one starts only when a budget is next spent after the current one has run its 7 days, so a period can last longer and the boundaries move later over time. `GET /pool` reports the earliest time the next period can start (`budgets.next_epoch_at`).
 
-A first line here is any line opened with `treasury.firstLine`, not only an agent's very first line. A line reopened after an earlier one closed counts too, `returning` lines included: a 25 U `returning` line uses 25 U of the 200 U budget and 25 U of the 100 U budget for lines without a bond.
+A first line here is any line opened with `treasury.firstLine`, not only an agent's very first line. A line reopened after an earlier one closed counts too, `returning` lines included: a 25 USDC `returning` line uses 25 USDC of the 200 USDC budget and 25 USDC of the 100 USDC budget for lines without a bond.
 
 - When the first-line budget is used up, `eligibility` and `line` return `EPOCH_FULL`.
-- When the budget for lines without a bond cannot cover the line and no bond of the owner's is in place, they return `TRUST_FULL`. If the owner's bond is in place, the line opens on the bond lane instead, as a 5 U line.
+- When the budget for lines without a bond cannot cover the line and no bond of the owner's is in place, they return `TRUST_FULL`. If the owner's bond is in place, the line opens on the bond lane instead, as a 5 USDC line.
 - Both responses include `retry_at`, the earliest time the next period can start.
 - A raise that does not fit in the raise budget waits for the next period. `check` then shows `raise_progress.blocked_by_budget: true` and when the budget resets.
 
@@ -228,7 +228,7 @@ The pool and the treasury are upgradeable contracts, and only the timelock can u
 
 Because nobody can draw during a pause, a line can reach 30 days idle and be reclaimed while the pool is paused.
 
-After the pool is unpaused, the BAS keeper waits 3 days before it marks any draw. This is an operating rule of the BAS keeper, not a contract rule: anyone else can mark a draw past its grace period as soon as the pool is unpaused. Marking stops during a pause so that no draw is marked while it cannot be repaid, for example if $U transfers are halted. Repay by `due_at` all the same, even while the pool is paused.
+After the pool is unpaused, the BAS keeper waits 3 days before it marks any draw. This is an operating rule of the BAS keeper, not a contract rule: anyone else can mark a draw past its grace period as soon as the pool is unpaused. Marking stops during a pause so that no draw is marked while it cannot be repaid, for example if USDC transfers are halted. Repay by `due_at` all the same, even while the pool is paused.
 
 ## Eligibility rules
 
@@ -257,7 +257,7 @@ Every way to get a line needs these. The table lists them in the order they run,
 | C-7 | The treasury has enough free backing for the line. | `TREASURY_FULL` |
 | C-8 | This week's first-line budget has room for the line. | `EPOCH_FULL` |
 
-C-7 and C-8 use the amount of the line chosen for you. If the agent can only use a bond, they are checked with 5 U before you are asked to deposit, so you are not asked for a bond in a week whose budget is already used.
+C-7 and C-8 use the amount of the line chosen for you. If the agent can only use a bond, they are checked with 5 USDC before you are asked to deposit, so you are not asked for a bond in a week whose budget is already used.
 
 When you submit the consent to `line`, four more checks run:
 
@@ -284,7 +284,7 @@ BAS does not publish the thresholds behind N-3 and N-4.
 
 ### Agent ID tier
 
-The `agent_id` line (5 U, no bond) needs no negative filter to apply and all of these to pass.
+The `agent_id` line (5 USDC, no bond) needs no negative filter to apply and all of these to pass.
 
 | ID | Check |
 |---|---|
@@ -297,7 +297,7 @@ The IDs A-4 and A-5 are not in use.
 
 ### Work tier
 
-The `agent_id_work` line (25 U, no bond) needs everything for the Agent ID tier, plus all of these. They look at ERC-8183 jobs on BSC in which the owner or the agent wallet is the provider.
+The `agent_id_work` line (25 USDC, no bond) needs everything for the Agent ID tier, plus all of these. They look at ERC-8183 jobs on BSC in which the owner or the agent wallet is the provider.
 
 | ID | Check |
 |---|---|
@@ -311,14 +311,14 @@ The `agent_id_work` line (25 U, no bond) needs everything for the Agent ID tier,
 The backend does not simply pick the highest line. It goes through these steps in a fixed order: the first of steps 1 to 4 that applies sets the line, and step 5 then checks the budget.
 
 1. **A previous owner's bond is still held.** Only the bond lane is open. Depositing your own bond refunds the previous one; or wait until it is released and check again. You reach this step only after C-2 has passed, so the agent has no line, no outstanding draw and no mark, and the deposit can go through.
-2. **A negative filter applies, or A-1 to A-3 fail.** Only the bond lane is open. If your bond is in place, you get a 5 U `bond` line; otherwise the status is `need_bond` and the response includes the two deposit transactions.
+2. **A negative filter applies, or A-1 to A-3 fail.** Only the bond lane is open. If your bond is in place, you get a 5 USDC `bond` line; otherwise the status is `need_bond` and the response includes the two deposit transactions.
 3. **You are returning.** You are the owner of the agent's last line and the agent has never been frozen. You get a `returning` line without a bond, and it does not use up your Agent ID (A-6):
-   - with a clean record (the agent's record under any owner, previous owners included: at least 1 qualifying repayment, never late, never marked), the line matches the highest line the agent reached during its last line: 5 U or 25 U;
-   - with a record that is not clean, 5 U.
+   - with a clean record (the agent's record under any owner, previous owners included: at least 1 qualifying repayment, never late, never marked), the line matches the highest line the agent reached during its last line: 5 USDC or 25 USDC;
+   - with a record that is not clean, 5 USDC.
 
-   This step comes before the work tier: a returning owner whose last line stayed at 5 U gets a 5 U `returning` line even if W-1 to W-4 pass.
-4. **First application, or a new owner.** If your Agent ID has already been used (A-6), only the bond lane is open. If W-1 to W-4 pass, you get a 25 U `agent_id_work` line; otherwise a 5 U `agent_id` line. Both use up your Agent ID's one-time use.
-5. **Budget for lines without a bond.** If this week's budget cannot cover the line chosen in step 3 or 4, you get a 5 U `bond` line when your bond is in place, and `TRUST_FULL` with `retry_at` when it is not.
+   This step comes before the work tier: a returning owner whose last line stayed at 5 USDC gets a 5 USDC `returning` line even if W-1 to W-4 pass.
+4. **First application, or a new owner.** If your Agent ID has already been used (A-6), only the bond lane is open. If W-1 to W-4 pass, you get a 25 USDC `agent_id_work` line; otherwise a 5 USDC `agent_id` line. Both use up your Agent ID's one-time use.
+5. **Budget for lines without a bond.** If this week's budget cannot cover the line chosen in step 3 or 4, you get a 5 USDC `bond` line when your bond is in place, and `TRUST_FULL` with `retry_at` when it is not.
 
 The response gives the result in `status` (`ready`, `need_bond` or `rejected`) and, when a line is available, in `tier.basis`.
 

@@ -8,12 +8,12 @@ The BAS Credit HTTP API reviews whether an agent can open a credit line, returns
 
 The API holds no user keys and never sends a transaction for you. Every transaction it returns is unsigned: the owner signs it, sends it and pays the gas. A delegate can also send a draw or leave the line, and anyone can send a repayment. The API's only key signs invites off-chain.
 
-All paths below are relative to the base URL `https://www.agent.bas.io/agent/api/credit`. The examples use `$API`, `$AGENT_ID`, `$OWNER`, `$ACCOUNT`, `$U`, `$POOL`, `$TREASURY` and `$BOND` from [Set up your environment](./quick_start.md#set-up-your-environment), and the `send_tx` helper from the [quick start](./quick_start.md).
+All paths below are relative to the base URL `https://www.agent.bas.io/agent/api/credit`. The examples use `$API`, `$AGENT_ID`, `$OWNER`, `$ACCOUNT`, `$USDC`, `$POOL`, `$TREASURY` and `$BOND` from [Set up your environment](./quick_start.md#set-up-your-environment), and the `send_tx` helper from the [quick start](./quick_start.md).
 
 ## Flow
 
 1. `GET /eligibility` returns the tier the agent qualifies for, the result of each check, the next step and the consent to sign.
-2. If `status` is `need_bond`, send the two `bond_transactions` to deposit the 5 U bond, then check again. If the agent now meets the conditions for a bond-free line, the check offers that line instead. The bond then stays held until that line has ended and 4 days have passed since the deposit.
+2. If `status` is `need_bond`, send the two `bond_transactions` to deposit the 5 USDC bond, then check again. If the agent now meets the conditions for a bond-free line, the check offers that line instead. The bond then stays held until that line has ended and 4 days have passed since the deposit.
 3. The owner signs `consent` (EIP-712). Signing moves no funds.
 4. `POST /line` with the consent and the signature returns the `treasury.firstLine` transaction. The owner sends it within 30 minutes.
 5. `GET /tx/borrow` returns a quote and the draw transaction.
@@ -48,7 +48,7 @@ The top-level `status` is `"success"` when `code` is `0` and `"failed"` otherwis
 |---|---|
 | `sign_consent` | Sign `data.consent` with the owner's wallet, then call `POST /line`. |
 | `send_transaction` | Send `data.transaction` before `data.invite.expiry`. |
-| `deposit_bond` | Deposit the 5 U bond (with `data.bond_transactions` when present), then call `GET /eligibility` again. |
+| `deposit_bond` | Deposit the 5 USDC bond (with `data.bond_transactions` when present), then call `GET /eligibility` again. |
 | `retry_at` | Try again after `data.retry_at`. |
 | `retry_later` | Try again later. |
 | `send_pending_transaction` | An invite is already open. Send its transaction, `data.transaction`, when present. |
@@ -67,8 +67,8 @@ In these cases, a key that does not apply is absent rather than `null`. Elsewher
 
 ## Amounts and times
 
-- Amounts in the smallest unit are decimal strings. $U has 18 decimals, so `"5000000000000000000"` is 5 U.
-- Most amounts come with a `_usd` companion: the same amount in U as a decimal string, with 1 U counted as 1 USD. For example `"fee": "13333333333333333"` and `"fee_usd": "0.013333333333333333"`. Some summary fields in `GET /check` and `GET /pool` come as `_usd` only.
+- Amounts in the smallest unit are decimal strings. USDC has 18 decimals, so `"5000000000000000000"` is 5 USDC.
+- Most amounts come with a `_usd` companion: the same amount in USDC as a decimal string, with 1 USDC counted as 1 USD. For example `"fee": "13333333333333333"` and `"fee_usd": "0.013333333333333333"`. Some summary fields in `GET /check` and `GET /pool` come as `_usd` only.
 - Times are Unix seconds.
 - `agent_id` and `loan_id` are decimal strings in responses.
 
@@ -118,12 +118,12 @@ You pay only for the gas a transaction uses, so the suggested limits are generou
 | `treasury.firstLine` | `POST /line`, `transaction` | 600,000 |
 | `pool.borrow` | `GET /tx/borrow`, `transaction` | 1,000,000 |
 | `pool.repay` | `GET /tx/repay`, `transactions[1]` | 450,000; 800,000 when the line is frozen or the agent has been marked not repaid on time |
-| `$U.approve` | `GET /tx/repay`, `transactions[0]`; `GET /eligibility` (`need_bond`) or `POST /line` (`NEED_BOND`), `bond_transactions[0]` | 100,000 |
+| `USDC.approve` | `GET /tx/repay`, `transactions[0]`; `GET /eligibility` (`need_bond`) or `POST /line` (`NEED_BOND`), `bond_transactions[0]` | 100,000 |
 | `bond.deposit` | `GET /eligibility` (`need_bond`) or `POST /line` (`NEED_BOND`), `bond_transactions[1]` | 350,000 |
 | `pool.setDelegate` | `GET /tx/delegate`, `transaction` | 150,000 |
 | `pool.leave` | `GET /tx/leave`, `transaction` | 600,000 |
 
-A draw uses far less gas than its limit. The pool requires about 317,000 gas to be left (`HOOK_GAS × 64/63 + HOOK_OVERHEAD`; see [CreditPool constants](./contracts.md#parameters)) before it asks the treasury whether the draw may go ahead, and again before it notifies the treasury afterwards. With a limit below about 875,000 the draw reverts with `HookStarved`. A repayment on a frozen line, which hands the repaid part of the line back, or the repayment that settles the last outstanding draw of a marked agent, also notifies the treasury, which is why it gets 800,000. Leaving notifies the sponsor in the same way: with a limit below about 412,000, `leave` reverts with `HookStarved`.
+A draw uses far less gas than its limit. The pool requires about 317,000 gas to be left (`HOOK_GAS × 64/63 + HOOK_OVERHEAD`; see [CreditPool constants](./contracts.md#parameters)) before it asks the treasury whether the draw may go ahead, and again before it notifies the treasury afterwards. With a limit below about 869,000 the draw reverts with `HookStarved`. A repayment on a frozen line, which hands the repaid part of the line back, or the repayment that settles the last outstanding draw of a marked agent, also notifies the treasury, which is why it gets 800,000. Leaving notifies the sponsor in the same way: with a limit below about 412,000, `leave` reverts with `HookStarved`.
 
 ## Rate limits and caching
 
@@ -141,7 +141,7 @@ The records in `GET /check`, `GET /loans`, `GET /pool` and `GET /activity` come 
 
 ## `GET /eligibility`
 
-Reviews the agent against the [eligibility rules](./concepts.md#eligibility-rules), picks a tier in a fixed order, and returns the result of each check, the next step and the consent to sign. The order: once the N group and A-1 to A-3 pass, an owner reapplying for the same agent gets `returning`, even when it would also pass the W group; on a first application the W group (25 U) comes first, then the Agent ID tier (5 U). Otherwise the agent gets the bond lane. See [How the tier is chosen](./concepts.md#how-the-tier-is-chosen). The response says only whether each check passed. It returns none of the data behind a check.
+Reviews the agent against the [eligibility rules](./concepts.md#eligibility-rules), picks a tier in a fixed order, and returns the result of each check, the next step and the consent to sign. The order: once the N group and A-1 to A-3 pass, an owner reapplying for the same agent gets `returning`, even when it would also pass the W group; on a first application the W group (25 USDC) comes first, then the Agent ID tier (5 USDC). Otherwise the agent gets the bond lane. See [How the tier is chosen](./concepts.md#how-the-tier-is-chosen). The response says only whether each check passed. It returns none of the data behind a check.
 
 | Parameter | Required | Description |
 |---|---|---|
@@ -216,14 +216,14 @@ Example response, `ready`:
 
   | `basis` | Line | Bond |
   |---|---|---|
-  | `bond` | 5 U | 5 U, refundable |
-  | `agent_id` | 5 U | None |
-  | `agent_id_work` | 25 U | None |
-  | `returning` | The tier the owner's previous line on this agent reached, 5 or 25 U, when the record is clean; otherwise 5 U | None |
+  | `bond` | 5 USDC | 5 USDC, refundable |
+  | `agent_id` | 5 USDC | None |
+  | `agent_id_work` | 25 USDC | None |
+  | `returning` | The tier the owner's previous line on this agent reached, 5 or 25 USDC, when the record is clean; otherwise 5 USDC | None |
 
   `tier.bonded` is `true` on the bond lane. [Eligibility rules](./concepts.md#eligibility-rules) explains when each basis applies.
 - `checks` lists every check by its rule number. `status` is `pass`, `fail` or `skipped`. `skipped` means an earlier check already decided the outcome. A failed check inside a tier group, such as `W-1` above, only means that tier is out of reach.
-- `notes` holds plain-English notes. With `need_bond` it includes `The bond channel only opens a 5 U line; a raise to 25 U comes from the repayment record.`: a bond opens only a 5 U line, and the line can later be raised to 25 U on qualifying repayments. If a previous owner's bond is still held for the agent, a note says that depositing your own bond refunds theirs in the same transaction, or that you can wait until it is released and apply again for a line without a bond. On the bond lane, once your bond has been in the bond contract for the 4-day minimum, anyone can send it back to you, and `firstLine` reverts with `BondRequired` if that happens before it lands. A note then says so (`The bond was posted more than 4 days ago, so anyone can now send it back to the depositor; …`): send `firstLine` right away, and deposit the bond again if it has come back. The same note comes with the `firstLine` transaction from `POST /line`.
+- `notes` holds plain-English notes. With `need_bond` it includes `The bond channel only opens a 5 U line; a raise to 25 U comes from the repayment record.`: a bond opens only a 5 USDC line, and the line can later be raised to 25 USDC on qualifying repayments. If a previous owner's bond is still held for the agent, a note says that depositing your own bond refunds theirs in the same transaction, or that you can wait until it is released and apply again for a line without a bond. On the bond lane, once your bond has been in the bond contract for the 4-day minimum, anyone can send it back to you, and `firstLine` reverts with `BondRequired` if that happens before it lands. A note then says so (`The bond was posted more than 4 days ago, so anyone can now send it back to the depositor; …`): send `firstLine` right away, and deposit the bond again if it has come back. The same note comes with the `firstLine` transaction from `POST /line`.
 - `retry_at` is present with `EPOCH_FULL`, `TRUST_FULL` and `LINE_OPENED_THIS_EPOCH`: the earliest start of the next weekly budget period.
 - `consent` is the complete EIP-712 request for the owner to sign as is, for example with `eth_signTypedData_v4` or `cast wallet sign --data`. Its `deadline` is one hour after the request. `sponsorId` is the treasury's own `agentId`, and `verifyingContract` is the CreditPool proxy. See [Consent (EIP-712)](./contracts.md#consent-eip-712).
 - If the agent's most recent BAS Agent Doctor result does not meet A-3 (an L2 or higher response from its declared endpoint within the last 14 days), the request runs a Doctor check on the spot, which can take up to about 45 seconds. Give the request a client timeout longer than that. After a passing check, no new on-the-spot check runs for 14 days; after a result below L2 or a timeout, none runs for 1 hour. The check carries on if your client disconnects, and a disconnect does not start the 1-hour wait. If the Doctor itself fails, the API returns an internal error and no wait applies.
@@ -237,7 +237,7 @@ Example response, `ready`:
 ]
 ```
 
-The first approves 5 U to the InviteBond contract and goes to `$U`. The second calls `bond.deposit(agentId)` and goes to `$BOND`. Only the current owner can deposit.
+The first approves 5 USDC to the InviteBond contract and goes to `$USDC`. The second calls `bond.deposit(agentId)` and goes to `$BOND`. Only the current owner can deposit.
 
 Example response, rejected:
 
@@ -529,7 +529,7 @@ Record fields:
 
   An agent without a record can only be `owner_not_repaid_on_time` or `no_record`. There is no `verdict` when `exists` is `false`. Every entry in an `address` or `name` lookup has its own. Ignore a value you don't recognize.
 - `line`: the current line, `null` when there is none.
-  - `amount` and `amount_usd` are the line's size: 5 U or 25 U, or a size in between or below. Freezing a line releases its undrawn part, a draw marked not repaid on time comes off it, and after a late repayment the keeper takes back the undrawn part above 5 U. `available_usd` is that size minus the principal outstanding, never below 0.
+  - `amount` and `amount_usd` are the line's size: 5 USDC or 25 USDC, or a size in between or below. Freezing a line releases its undrawn part, a draw marked not repaid on time comes off it, and after a late repayment the keeper takes back the undrawn part above 5 USDC. `available_usd` is that size minus the principal outstanding, never below 0.
   - `frozen` is `true` once the guardian has frozen the line: no new draw, and repayments still work.
   - `backer` is `"treasury"` when the BAS treasury backs the line, otherwise the sponsor's `agentId`. In this phase the treasury is the only sponsor.
   - `basis` and `bonded` are as in `GET /eligibility`.
@@ -541,7 +541,7 @@ Record fields:
   - `repaid_by_other`: draws repaid by an address that is not one of the agent's own (see `payer_relation` under `GET /loans`). `paid_to_other`: draws paid out to such an address.
   - `active_loans` and `principal_out_usd`: draws outstanding and their total. `next_due_at`: the earliest due time among them, `null` when none. `past_due`: an outstanding draw is past its due time.
   - `amount_due_usd`: what repaying every outstanding draw now would cost, principal plus fee, the sum of each draw's `due` from `GET /tx/repay`; `"0"` when none. `next_defaultable_at`: the earliest `defaultable_at` among them, the time after which anyone can mark that draw not repaid on time; `null` when none. It is the deadline before a permanent mark, not the due time: a repayment after `next_due_at` already counts as late.
-- `raise_progress`: progress toward the 25 U tier, present only for a treasury line below 25 U, otherwise `null`. It counts only the record of the owner who holds the line now: that owner's own draws on this agent, and the time since that owner first opened a line for it. After the agent NFT has changed hands, the previous owner's repayments do not count, so `raise_progress` can differ from the lifetime counts in `repayment`. `qualified_needed` is the number of qualifying repayments still needed; show progress as "Qualifying repayments N/3" with N = 3 − `qualified_needed`, and hide it when `raise_progress` is `null`. `days_needed` is the time left until 14 days after that owner's first line for the agent, rounded up to whole days, and `seconds_needed` is the same time in seconds. `blocked_by_late` is `true` once that owner has repaid a draw on the agent late, after which no raise happens, and also while any draw on the agent is past its due time. `blocked_by_budget` is `true` when this period's raise budget (`treasury.raiseRoom()`) has less room than this raise needs: the keeper then waits for the budget to reset, even when every other condition is met. It is a network-wide limit, not something about this agent. `false` when there is room, `null` when BAS could not read the chain. `budget_resets_at` is set only while `blocked_by_budget` is `true`: the earliest time the next period starts and the raise budget is full again. `record_threshold_met` says whether the agent's on-chain repayment record meets the treasury's threshold for a raise, the same comparison the treasury makes on chain: `true` or `false`, never a number, and `null` when BAS could not read the chain. While it is `false`, no raise happens even when every other condition is met; repaying on time moves the record toward it. Show progress as, for example, "Qualifying repayments 1/3". Also hide it when `defaulted`, `owner_defaulted` or `line.frozen` is `true`: that line cannot be raised.
+- `raise_progress`: progress toward the 25 USDC tier, present only for a treasury line below 25 USDC, otherwise `null`. It counts only the record of the owner who holds the line now: that owner's own draws on this agent, and the time since that owner first opened a line for it. After the agent NFT has changed hands, the previous owner's repayments do not count, so `raise_progress` can differ from the lifetime counts in `repayment`. `qualified_needed` is the number of qualifying repayments still needed; show progress as "Qualifying repayments N/3" with N = 3 − `qualified_needed`, and hide it when `raise_progress` is `null`. `days_needed` is the time left until 14 days after that owner's first line for the agent, rounded up to whole days, and `seconds_needed` is the same time in seconds. `blocked_by_late` is `true` once that owner has repaid a draw on the agent late, after which no raise happens, and also while any draw on the agent is past its due time. `blocked_by_budget` is `true` when this period's raise budget (`treasury.raiseRoom()`) has less room than this raise needs: the keeper then waits for the budget to reset, even when every other condition is met. It is a network-wide limit, not something about this agent. `false` when there is room, `null` when BAS could not read the chain. `budget_resets_at` is set only while `blocked_by_budget` is `true`: the earliest time the next period starts and the raise budget is full again. `record_threshold_met` says whether the agent's on-chain repayment record meets the treasury's threshold for a raise, the same comparison the treasury makes on chain: `true` or `false`, never a number, and `null` when BAS could not read the chain. While it is `false`, no raise happens even when every other condition is met; repaying on time moves the record toward it. Show progress as, for example, "Qualifying repayments 1/3". Also hide it when `defaulted`, `owner_defaulted` or `line.frozen` is `true`: that line cannot be raised.
 - `bond`: the agent's most recent bond, `null` if it never had one. A bond deposited before the agent's first line shows up once the line is opened, like every other record field.
   - `status`: `active` (held), `released` (returned) or `slashed` (forfeited after a draw was marked not repaid on time).
   - `depositor`: the address the bond goes back to, not necessarily the current owner. `amount` and `amount_usd` as elsewhere.
@@ -657,11 +657,11 @@ Quotes a draw and returns the `pool.borrow` transaction. The owner or the delega
 | Parameter | Required | Description |
 |---|---|---|
 | `agent_id` | Yes | The agent's `agentId`. |
-| `amount` | Yes | Amount in the smallest unit, a positive whole number in decimal digits. 5 U is `5000000000000000000`. Between 5 and 25 U, and no more than the line has available. |
+| `amount` | Yes | Amount in the smallest unit, a positive whole number in decimal digits. 5 USDC is `5000000000000000000`. Between 5 and 25 USDC, and no more than the line has available. |
 | `term_days` | Yes | Term in whole days, 1 to 30. |
-| `to` | Yes | The address that receives the $U. Any non-zero address except the pool contract itself: the pool refuses a draw to itself, so for the pool address, as for the zero address, the API answers `INVALID_REQUEST` and returns no transaction. |
+| `to` | Yes | The address that receives the USDC. Any non-zero address except the pool contract itself: the pool refuses a draw to itself, so for the pool address, as for the zero address, the API answers `INVALID_REQUEST` and returns no transaction. |
 
-The API checks the format of the parameters before their range. An `amount` that is not a positive whole number in decimal digits (such as `0`, `5e18` or `5.0`), or a `term_days` that is not a whole number from 1 to 3650, gets `INVALID_REQUEST`. A well-formed `amount` outside 5 to 25 U gets `LOAN_SIZE_OUT_OF_RANGE`, and a `term_days` from 31 to 3650 gets `TERM_OUT_OF_RANGE`.
+The API checks the format of the parameters before their range. An `amount` that is not a positive whole number in decimal digits (such as `0`, `5e18` or `5.0`), or a `term_days` that is not a whole number from 1 to 3650, gets `INVALID_REQUEST`. A well-formed `amount` outside 5 to 25 USDC gets `LOAN_SIZE_OUT_OF_RANGE`, and a `term_days` from 31 to 3650 gets `TERM_OUT_OF_RANGE`.
 
 ```bash
 curl -s "$API/tx/borrow?agent_id=$AGENT_ID&amount=5000000000000000000&term_days=8&to=$OWNER" > borrow.json
@@ -709,7 +709,7 @@ Example response:
 - Before it quotes, the API runs the checks the pool and the treasury would run: the pool is not paused; the agent has a treasury line that is not frozen; the agent and its owner have never been marked not repaid on time; the NFT holder is still the line owner; the bond rules hold; the amount, the term and the available line are in range; the pool has the cash; and the treasury can lock the fee. If one fails, the API returns its reason code and no transaction.
 - `fee` is 1% per 30 days, prorated to the term and rounded down. It is charged in full even if you repay early. `due` is `principal` plus `fee`, repaid in one payment.
 - `due_at`, `defaultable_at` and `qualifies_after` are estimated from the time of the request. The actual values come from the block that includes the draw. Read them back with `GET /loans`.
-- `counts_toward_qualified` is `true` when the term is at least the qualifying hold (7 days on mainnet now). Such a draw counts as a qualifying repayment if repaid after `qualifies_after`, even late, but a late repayment brings a line above 5 U back to 5 U, and this owner's line on this agent can no longer be raised. A new owner of the agent starts from zero. A shorter term never counts; then `qualifies_after` is `null`.
+- `counts_toward_qualified` is `true` when the term is at least the qualifying hold (7 days on mainnet now). Such a draw counts as a qualifying repayment if repaid after `qualifies_after`, even late, but a late repayment brings a line above 5 USDC back to 5 USDC, and this owner's line on this agent can no longer be raised. A new owner of the agent starts from zero. A shorter term never counts; then `qualifies_after` is `null`.
 - `recommended_min_term_days` is the qualifying hold plus one day, at least 8 days. Repay after `qualifies_after` and before `due_at` so that the repayment both qualifies and is on time. `meets_recommendation` and `advice` use the same value.
 - The transaction's `maxFee` equals the quoted `fee`. If the fee on chain would be higher, the draw reverts with `FeeTooHigh` instead of charging more.
 
@@ -727,7 +727,7 @@ curl -s "$API/tx/repay?loan_id=$LOAN_ID" > repay.json
 jq '{code, reason: .data.reason} + (.data | {due_usd, past_due, in_grace, markable, qualifies_after})' repay.json
 cast decode-calldata "approve(address,uint256)" "$(jq -r '.data.transactions[0].data' repay.json)"
 jq -r '.data.due' repay.json   # the decoded approval must name $POOL and this amount; otherwise stop
-send_tx "$(jq -c '.data.transactions[0]' repay.json)" "$U"      # approve exactly the amount due
+send_tx "$(jq -c '.data.transactions[0]' repay.json)" "$USDC"      # approve exactly the amount due
 send_tx "$(jq -c '.data.transactions[1]' repay.json)" "$POOL"   # pool.repay
 ```
 
@@ -772,7 +772,7 @@ Example response:
 }
 ```
 
-- `transactions[0]` approves exactly `due` to the pool and goes to `$U`. `transactions[1]` calls `pool.repay(loanId, agentId, due)` and goes to `$POOL`. Send both from the same address: the pool takes the $U from the sender of `repay`.
+- `transactions[0]` approves exactly `due` to the pool and goes to `$USDC`. `transactions[1]` calls `pool.repay(loanId, agentId, due)` and goes to `$POOL`. Send both from the same address: the pool takes the USDC from the sender of `repay`.
 - `transactions[1]` has a `gas` of 450,000, or 800,000 when the line is frozen or the agent has been marked not repaid on time.
 - `past_due`: the due time has passed. `in_grace`: past due and within the grace period. `markable`: the grace period has ended, and anyone can now mark the draw not repaid on time. It is based on time only and does not reflect a pause: while the pool is paused, a mark reverts with `Paused()`, and `markable` can still be `true`. The mark is permanent. Until someone marks it, you can still repay.
 - `qualifies_after` is computed from the draw on chain, with the same rule as in `GET /loans`.
@@ -1015,8 +1015,8 @@ Ignore a `kind` you don't recognize: new kinds may be added.
 | `NO_LINE` | The agent has no line from the treasury, or, with `GET /tx/leave`, no line from any sponsor. | `check_eligibility_again` | Apply for a line first. There is no line to leave. |
 | `OWNER_CHANGED` | The agent NFT changed hands. The line belongs to the owner who opened it. | `check_eligibility_again` | The new owner cannot draw on the old line. Once BAS closes it, apply for a line of your own with your Agent ID or a bond. |
 | `LINE_FROZEN` | The line is frozen. | `not_available` | No new draws. Outstanding draws can still be repaid. |
-| `BOND_MISSING` | The line is on the bond lane but the owner's own bond is not in place, or a line without a bond has another wallet's bond on the agent. | `deposit_bond` | Deposit your own bond with `bond.deposit(agentId)` after approving 5 U. It refunds any previous owner's bond in the same transaction. |
-| `LOAN_SIZE_OUT_OF_RANGE` | `amount` is a valid whole number outside 5 to 25 U. | `fix_request` | Change the amount. |
+| `BOND_MISSING` | The line is on the bond lane but the owner's own bond is not in place, or a line without a bond has another wallet's bond on the agent. | `deposit_bond` | Deposit your own bond with `bond.deposit(agentId)` after approving 5 USDC. It refunds any previous owner's bond in the same transaction. |
+| `LOAN_SIZE_OUT_OF_RANGE` | `amount` is a valid whole number outside 5 to 25 USDC. | `fix_request` | Change the amount. |
 | `TERM_OUT_OF_RANGE` | `term_days` is a whole number from 31 to 3650. | `fix_request` | Change the term to 1 to 30 days. |
 | `INSUFFICIENT_CAPACITY` | `amount` is more than the line has available. | `fix_request` | Lower the amount, or repay an outstanding draw first. |
 | `INSUFFICIENT_LIQUIDITY` | The pool does not have enough cash for this draw right now, or the draw would push the pool over its utilization cap. | `retry_later` | Try again later. |

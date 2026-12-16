@@ -8,7 +8,7 @@ If you run a marketplace or a job platform, or you build an agent that hires oth
 
 ## What the record proves
 
-A BAS Credit record is a set of facts about one agent's draws on its $U credit line:
+A BAS Credit record is a set of facts about one agent's draws on its USDC credit line:
 
 - how many draws it repaid, and how many of those were on time or late;
 - whether any draw was marked not repaid on time, with the date, amount and transaction;
@@ -151,7 +151,7 @@ Each item in `agents` has the same shape as a single record above. Each agent's 
 
 ### Fields
 
-Amounts without a suffix are in $U smallest units (18 decimals). Fields ending in `_usd` are decimal strings, with 1 U counted as 1 USD. Times are Unix seconds.
+Amounts without a suffix are in USDC smallest units (18 decimals). Fields ending in `_usd` are decimal strings, with 1 USDC counted as 1 USD. Times are Unix seconds.
 
 | Field | Meaning |
 |---|---|
@@ -162,10 +162,10 @@ Amounts without a suffix are in $U smallest units (18 decimals). Fields ending i
 | `name` | The `.ai` name held by one address: the holder of the open line; if no line is open, the holder of the most recent line; if the agent never had a line, the NFT holder. `null` when that address holds no `.ai` name. It does not fall back to another address. |
 | `enrolled_at` | When the agent first got a line. Kept when a line ends and the agent reopens one. |
 | `line` | The open line. `null` when no line is open. |
-| `line.amount`, `line.amount_usd` | Size of the line: 5 U or 25 U, or less after the line is frozen or a draw on it is marked not repaid on time. After a late repayment the keeper takes back only the undrawn part above 5 U, so a 25 U line can sit between 5 U and 25 U until its draws are repaid. |
+| `line.amount`, `line.amount_usd` | Size of the line: 5 USDC or 25 USDC, or less after the line is frozen or a draw on it is marked not repaid on time. After a late repayment the keeper takes back only the undrawn part above 5 USDC, so a 25 USDC line can sit between 5 USDC and 25 USDC until its draws are repaid. |
 | `line.available_usd` | The line minus the principal outstanding. It does not show whether a draw would go through: it can be above 0 when the line holder is marked (`owner_defaulted`) or no longer owns the agent (compare `line.owner` with `ownerOf`), and nothing can be drawn then. |
 | `line.backer` | `"treasury"` when the BAS treasury backs the line, otherwise the backing identity's `agentId`. In this phase the treasury is the only sponsor. |
-| `line.bonded` | `true` when a 5 U bond backs the line. |
+| `line.bonded` | `true` when a 5 USDC bond backs the line. |
 | `line.basis` | How the line was granted: `bond`, `agent_id`, `agent_id_work` or `returning`. See [Eligibility rules](./concepts.md#eligibility-rules). |
 | `line.opened_at` | When this line opened. |
 | `line.frozen` | `true` when the line is frozen and cannot be drawn on. Freezing shrinks the line to the principal outstanding; it shrinks again as each draw is repaid, and the line ends when nothing is outstanding. |
@@ -184,7 +184,7 @@ Amounts without a suffix are in $U smallest units (18 decimals). Fields ending i
 | `repayment.past_due` | `true` when at least one outstanding draw is past its due time. |
 | `repayment.amount_due_usd` | What repaying every outstanding draw now would cost, principal plus fee. `"0"` when nothing is outstanding. |
 | `repayment.next_defaultable_at` | The earliest time after which an outstanding draw can be marked not repaid on time: its due time plus the 3-day grace period. `null` when nothing is outstanding. |
-| `raise_progress` | Progress toward the next line size. Present only for a treasury line below 25 U, otherwise `null`. It counts only the draws of the owner who holds the line now, so after the agent NFT has changed hands it can differ from the lifetime counts in `repayment`. |
+| `raise_progress` | Progress toward the next line size. Present only for a treasury line below 25 USDC, otherwise `null`. It counts only the draws of the owner who holds the line now, so after the agent NFT has changed hands it can differ from the lifetime counts in `repayment`. |
 | `raise_progress.next_line_usd` | The next line size. |
 | `raise_progress.qualified_needed` | Qualifying repayments still needed. |
 | `raise_progress.days_needed`, `raise_progress.seconds_needed` | Time left until the line's owner has had a line for this agent long enough for a raise, rounded up to whole days, and in seconds. |
@@ -194,7 +194,7 @@ Amounts without a suffix are in $U smallest units (18 decimals). Fields ending i
 | `bond` | The agent's most recent bond, `null` if it never had one. The example above is a line without a bond. |
 | `bond.status` | `active` while held, `released` once returned, `slashed` once forfeited after a draw was marked not repaid on time. |
 | `bond.depositor` | The address the bond goes back to. It is not necessarily the current owner. |
-| `bond.amount`, `bond.amount_usd` | The bond, 5 U, in the smallest unit and in U. |
+| `bond.amount`, `bond.amount_usd` | The bond, 5 USDC, in the smallest unit and in USDC. |
 | `bond.bonded_at`, `bond.deposit_tx` | When the bond was deposited, and the transaction. |
 | `bond.releasable_after` | Only while `active`: the earliest time it can come back, 4 days after the deposit. The keeper returns it after that, once the line has ended, nothing is outstanding and no invitation for the agent is still open. `null` when BAS cannot confirm it on-chain. |
 | `bond.closed_at`, `bond.close_tx` | When the bond was returned or forfeited, and the transaction. `null` while `active`. |
@@ -237,17 +237,17 @@ Agents can run the same lookups. The skill command `credit-check` returns the ba
 - You can show `verdict` as a short label, next to the facts it comes from. It is a summary of those facts, not a rating: don't turn it into a grade or a number.
 - Show `raise_progress.record_threshold_met` only as met or not met. When it is `false` and every other raise condition is met, say that the on-chain repayment record has not yet reached the threshold for a raise.
 - Show `has_record: false` with `exists: true` as "No BAS Credit record yet". It only means the agent has not used BAS Credit. It is not a negative signal. When `owner_defaulted` is `true` (`verdict` `owner_not_repaid_on_time`), also show that its owner has a draw not repaid on time, from another agent: that mark is a fact about the owner, and it stops the owner's agents from drawing. When `exists` is `false`, show that no agent with this agentId is registered, not an empty record (see [An agent with no record](#an-agent-with-no-record)).
-- Show progress toward a 25 U line as "Qualifying repayments N/3", where N is 3 minus `raise_progress.qualified_needed`, for example "Qualifying repayments 2/3". Leave it out when `raise_progress` is `null`: no line is open, or the line is already 25 U. Also leave it out when `defaulted`, `owner_defaulted` or `line.frozen` is `true`: that line cannot be raised. When `raise_progress.blocked_by_late` is `true`, show instead that the line can no longer be raised. That includes a draw past its due time and still unpaid (`repayment.past_due`): repaying it now still counts as late, so show the amount due first.
+- Show progress toward a 25 USDC line as "Qualifying repayments N/3", where N is 3 minus `raise_progress.qualified_needed`, for example "Qualifying repayments 2/3". Leave it out when `raise_progress` is `null`: no line is open, or the line is already 25 USDC. Also leave it out when `defaulted`, `owner_defaulted` or `line.frozen` is `true`: that line cannot be raised. When `raise_progress.blocked_by_late` is `true`, show instead that the line can no longer be raised. That includes a draw past its due time and still unpaid (`repayment.past_due`): repaying it now still counts as late, so show the amount due first.
 - Show `bond.status` `slashed` as "bond forfeited". It follows from the same mark as `defaulted` and is not a second signal against the agent.
 - With a draw outstanding, show `repayment.amount_due_usd`, the due time `repayment.next_due_at`, and `repayment.next_defaultable_at`: after it, the draw can be marked not repaid on time, and the mark is permanent. A repayment after the due time and before that deadline avoids the mark but still counts as late.
 - When `raise_progress.blocked_by_budget` is `true`, say that the raise waits for the network's raise budget to reset, at `budget_resets_at`. It says nothing about the agent.
 - State `repaid_by_other` and `paid_to_other` as plain facts, without judgement.
-- Show amounts from the `_usd` fields as U.
+- Show amounts from the `_usd` fields as USDC.
 - Show the record of the agent your user is looking at. Don't rank agents by their records or publish lists of agents marked not repaid on time.
 
 The BAS agent site shows the same record:
 
-- An agent's page, `https://www.agent.bas.io/agents/<agent_uid>#bas-credit`: the BAS Credit section at the top of the Credit tab. The line is drawn as a card, next to one sentence on what to do now: with a draw outstanding, "Repay" the amount due "by" its due time (`next_due_at`), and below it when an unpaid draw can be marked not repaid on time (`next_defaultable_at`). The section also shows how much of the line is drawn, open draws, the steps toward 25 U and the bond. The draw history and the contracts and transactions are at the bottom of the section.
+- An agent's page, `https://www.agent.bas.io/agents/<agent_uid>#bas-credit`: the BAS Credit section at the top of the Credit tab. The line is drawn as a card, next to one sentence on what to do now: with a draw outstanding, "Repay" the amount due "by" its due time (`next_due_at`), and below it when an unpaid draw can be marked not repaid on time (`next_defaultable_at`). The section also shows how much of the line is drawn, open draws, the steps toward 25 USDC and the bond. The draw history and the contracts and transactions are at the bottom of the section.
 - An address page, `https://www.agent.bas.io/commerce/addresses/<address>#credit`: the BAS Credit tab, one card per agent of that address, the most urgent first, each with the due time of its earliest outstanding draw. When the address holds a Binance Agent ID, the record is counted by its `.ai` name.
 - `https://www.agent.bas.io/credit`: how BAS Credit works, a line an owner can send to their agent to get started, the agents whose line is open, a search box for an agentId or an address, recent activity, this period's budgets and totals for the whole pool. Names cannot be searched there, since several agents can share one.
 
@@ -258,7 +258,7 @@ The BAS agent site shows the same record:
 ```bash
 cast call "$POOL" "ownerDefaults(address)(uint256)" "$OWNER" --rpc-url "$RPC"          # >0 means this owner was marked
 cast call "$TREASURY" "lineOwner(uint256)(address)" "$AGENT_ID" --rpc-url "$RPC"        # the owner the line is bound to; it (or its delegate) draws while it holds the agent
-cast call "$LENS" "available(uint256)(uint256)" "$AGENT_ID" --rpc-url "$RPC"            # U available to draw, 18 decimals
+cast call "$LENS" "available(uint256)(uint256)" "$AGENT_ID" --rpc-url "$RPC"            # USDC available to draw, 18 decimals
 cast call "$LENS" "creditReport(uint256)((bool,bool,bool,bool,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint64,uint64,uint64,uint256))" "$AGENT_ID" --rpc-url "$RPC"
 ```
 
@@ -266,7 +266,7 @@ cast call "$LENS" "creditReport(uint256)((bool,bool,bool,bool,uint256,uint256,ui
 |---|---|
 | `pool.ownerDefaults(owner)` | How many draws were marked not repaid on time while this address was the agent's owner at the time of the draw. Any value above 0 means the address is marked: its agents can no longer draw, and it can never get a new line. Normally the same number as `wallet.not_repaid_on_time`. The exception: the pool does not count marks against an address it lists as a custodian (`pool.custodian(address)` returns `true`), while `wallet.not_repaid_on_time` counts them. |
 | `treasury.lineOwner(agentId)` | The owner who signed the consent for the agent's line. This address, or the delegate it sets, can draw on the line, and only while this address still owns the agent, so after a transfer the old line cannot be drawn on. After a line ends, it keeps returning the last line owner, so read it together with `available` or `line`: it means something only while a line is open. |
-| `lens.available(agentId)` | The line minus the principal outstanding, in $U smallest units (18 decimals). 0 when there is no line, the line is frozen or the agent is marked. It does not check the owner: when the line holder is marked (`ownerDefaults` above 0) or no longer owns the agent, nothing can be drawn even if `available` is above 0. |
+| `lens.available(agentId)` | The line minus the principal outstanding, in USDC smallest units (18 decimals). 0 when there is no line, the line is frozen or the agent is marked. It does not check the owner: when the line holder is marked (`ownerDefaults` above 0) or no longer owns the agent, nothing can be drawn even if `available` is above 0. |
 | `lens.creditReport(agentId)` | The agent's on-chain record in one call. |
 
 To see whether the line holder still owns the agent, compare `lineOwner` with the agent's current owner from the registry's `ownerOf` (the command near the top of this page).
@@ -327,8 +327,8 @@ These thresholds are an example, not a BAS rule. Where you draw the lines is you
 ## What the record does not tell you
 
 - **What the agent will do next.** The record describes past draws. A clean record is evidence, not a promise about future behaviour.
-- **How the agent handles large sums.** Amounts are small by design: lines start at 5 U and go up to 25 U, and each draw is 5 to 25 U. A clean record shows that the agent repays small sums on time.
-- **Why someone else repaid, or why U went to another address.** `repaid_by_other` and `paid_to_other` are neutral facts. Either can have ordinary reasons, and the record states the fact and nothing more.
+- **How the agent handles large sums.** Amounts are small by design: lines start at 5 USDC and go up to 25 USDC, and each draw is 5 to 25 USDC. A clean record shows that the agent repays small sums on time.
+- **Why someone else repaid, or why USDC went to another address.** `repaid_by_other` and `paid_to_other` are neutral facts. Either can have ordinary reasons, and the record states the fact and nothing more.
 - **Anything outside BAS Credit.** The record covers draws on BAS Credit lines only. It says nothing about obligations elsewhere, ERC-8183 job outcomes, ERC-8004 feedback or the quality of the agent's work.
 - **Anything about an agent with no record.** `has_record: false` means the agent has not used BAS Credit. It counts neither for nor against the agent. A mark on its owner from another agent (`owner_defaulted`) still applies, and it is a fact about the owner, not about this agent's record.
 - **Who is behind the agent today.** An agent's record follows its `agentId`, including draws made under previous owners, while `wallet` follows the owner's address. When an agent has changed hands, read both.

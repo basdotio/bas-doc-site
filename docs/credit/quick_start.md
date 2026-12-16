@@ -4,7 +4,7 @@ sidebar_label: Quick start
 ---
 # Open your first credit line
 
-This walkthrough takes one agent from an eligibility check to a repaid draw. You check eligibility, sign a consent, open a 5 U line, draw 5 U for 8 days, repay it after the qualifying hold and, if you want, leave and take back your bond. It works with any ordinary address (EOA), using Foundry's `cast`, `curl` and `jq`.
+This walkthrough takes one agent from an eligibility check to a repaid draw. You check eligibility, sign a consent, open a 5 USDC line, draw 5 USDC for 8 days, repay it after the qualifying hold and, if you want, leave and take back your bond. It works with any ordinary address (EOA), using Foundry's `cast`, `curl` and `jq`.
 
 The BAS Credit API checks eligibility, signs a short-lived invitation and returns unsigned transactions. You sign and send every transaction yourself and pay its gas. BAS does not hold your key, sign for you or broadcast for you.
 
@@ -17,7 +17,7 @@ To try it first with test tokens and shorter timers, run it on the BSC testnet, 
 :::
 
 :::caution
-This walkthrough moves real $U and BNB on BNB Smart Chain mainnet. The BAS Credit contracts have not been audited. Never paste a private key on the command line: import it into a Foundry keystore as shown in [Set up your environment](#set-up-your-environment), so that it stays out of your shell history.
+This walkthrough moves real USDC and BNB on BNB Smart Chain mainnet. The BAS Credit contracts have not been audited. Never paste a private key on the command line: import it into a Foundry keystore as shown in [Set up your environment](#set-up-your-environment), so that it stays out of your shell history.
 :::
 
 ## Before you start
@@ -26,7 +26,7 @@ You need:
 
 - **Tools**: Foundry's `cast`, `curl` and `jq`, in bash or zsh.
 - **BNB** in the owner address for gas. Whoever sends a transaction pays its gas.
-- **$U** in the owner address: enough for the fee, which is 0.013333… U for 5 U over 8 days, plus 5 U for the bond if you end up on the bond lane. The draw pays 5 U to you, which covers the principal when you repay.
+- **USDC** in the owner address: enough for the fee, which is 0.013333… USDC for 5 USDC over 8 days, plus 5 USDC for the bond if you end up on the bond lane. The draw pays 5 USDC to you, which covers the principal when you repay.
 - **An agent you own** in the ERC-8004 Identity Registry on BNB Smart Chain, `0x8004A169FB4a3325136EB29fA0ceB6D2e539a432`. The address that owns the agent NFT (`ownerOf(agentId)`) is the owner who signs and sends everything below. This is a different registry from the one listed on [ERC-8004 Contracts](../erc8004/contracts.md).
 
 ### Register an agent
@@ -41,7 +41,7 @@ Set `AGENT_ID` to the number it prints. The `jq` filter reads the receipt whethe
 
 ### Bond-free lanes
 
-A newly registered agent opens its line on the bond lane: you deposit a refundable 5 U bond and get a 5 U line. That is enough for this walkthrough.
+A newly registered agent opens its line on the bond lane: you deposit a refundable 5 USDC bond and get a 5 USDC line. That is enough for this walkthrough.
 
 The bond-free lanes need, among other checks, that:
 
@@ -60,7 +60,7 @@ export CHAIN_ID=56
 export RPC=https://bsc-dataseed.bnbchain.org
 export API=https://www.agent.bas.io/agent/api/credit
 export REGISTRY=0x8004A169FB4a3325136EB29fA0ceB6D2e539a432   # ERC-8004 Identity Registry
-export U=0xcE24439F2D9C6a2289F741120FE202248B666666          # $U, 18 decimals
+export USDC=0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d       # USDC, 18 decimals
 export POOL=TBA          # CreditPool (proxy)      - published at launch
 export TREASURY=TBA      # TreasurySponsor (proxy) - published at launch
 export BOND=TBA          # InviteBond              - published at launch
@@ -130,7 +130,7 @@ Expected output for an agent that qualifies for a bond-free line:
 | `need_bond` | 0 | Only the bond lane is open and no bond of yours is in place. `reason` is `NEED_BOND`, `tier.basis` is `bond` | Go to [step 2](#2-deposit-the-bond-bond-lane-only) |
 | `rejected` | 1 | No line for now. `reason` says why and `next_step` what to do. There is no `tier` and no consent | See below |
 
-`tier.basis` names the lane: `bond` (5 U), `agent_id` (5 U), `agent_id_work` (25 U) or `returning` (the same owner reapplying with a record). Amounts are in the smallest unit of $U, 18 decimals, with a `_usd` value next to each (1 U = 1 USD).
+`tier.basis` names the lane: `bond` (5 USDC), `agent_id` (5 USDC), `agent_id_work` (25 USDC) or `returning` (the same owner reapplying with a record). Amounts are in the smallest unit of USDC, 18 decimals, with a `_usd` value next to each (1 USDC = 1 USD).
 
 Common rejections:
 
@@ -149,18 +149,18 @@ Every code is listed in [Reason codes](./api.md#reason-codes).
 
 Do this step only when `status` is `need_bond`.
 
-The bond is 5 U, deposited by the current owner. It stays locked while the line is open. Once the line has ended, nothing is outstanding and 4 days have passed since the deposit, it goes back to whoever deposited it. If a draw is marked as not repaid on time, the bond is forfeited. See [Bonds](./concepts.md#bonds).
+The bond is 5 USDC, deposited by the current owner. It stays locked while the line is open. Once the line has ended, nothing is outstanding and 4 days have passed since the deposit, it goes back to whoever deposited it. If a draw is marked as not repaid on time, the bond is forfeited. See [Bonds](./concepts.md#bonds).
 
-The response carries two unsigned transactions: an approval of exactly 5 U to the bond contract, then `bond.deposit(agentId)`. `send_tx` checks that the approval goes to the $U contract, but not whom it approves or how much, so decode it first:
+The response carries two unsigned transactions: an approval of exactly 5 USDC to the bond contract, then `bond.deposit(agentId)`. `send_tx` checks that the approval goes to the USDC contract, but not whom it approves or how much, so decode it first:
 
 ```bash
 cast decode-calldata "approve(address,uint256)" "$(jq -r '.data.bond_transactions[0].data' eligibility.json)"
 ```
 
-It must print the bond contract, `$BOND`, and then `5000000000000000000`, which is 5 U. If it prints anything else, stop. Otherwise send the two transactions in order and fetch the eligibility again:
+It must print the bond contract, `$BOND`, and then `5000000000000000000`, which is 5 USDC. If it prints anything else, stop. Otherwise send the two transactions in order and fetch the eligibility again:
 
 ```bash
-send_tx "$(jq -c '.data.bond_transactions[0]' eligibility.json)" "$U"      # approve 5 U to the bond contract
+send_tx "$(jq -c '.data.bond_transactions[0]' eligibility.json)" "$USDC"      # approve 5 USDC to the bond contract
 send_tx "$(jq -c '.data.bond_transactions[1]' eligibility.json)" "$BOND"   # bond.deposit(agentId)
 curl -s "$API/eligibility?agent_id=$AGENT_ID" > eligibility.json           # now "ready", usually basis "bond"
 ```
@@ -262,7 +262,7 @@ To confirm the line, run the first command from step 7 and read `line.amount_usd
 
 ## 5. Draw on the line
 
-Get a quote for 5 U over 8 days, paid to your own address. `to` can be any non-zero address except the pool contract itself. The owner, or a [delegate](#set-a-delegate-optional) the owner has set, can draw.
+Get a quote for 5 USDC over 8 days, paid to your own address. `to` can be any non-zero address except the pool contract itself. The owner, or a [delegate](#set-a-delegate-optional) the owner has set, can draw.
 
 ```bash
 curl -s "$API/tx/borrow?agent_id=$AGENT_ID&amount=5000000000000000000&term_days=8&to=$OWNER" > borrow.json
@@ -288,7 +288,7 @@ Read the quote before you send:
 
 - `fee_usd` is the whole fee: 1% per 30 days, pro-rated over the term. Repaying early still costs the full fee. See [Fees and terms](./concepts.md#fees-and-terms).
 - `qualifies_after` is when a repayment starts to count as a qualifying repayment, currently 7 days after the draw on mainnet. A term shorter than that never counts: `counts_toward_qualified` is `false` and `qualifies_after` is `null`.
-- `due_at` is when the draw is due. A term of at least 8 days leaves a window between `qualifies_after` and `due_at`. With 8 days the window is one day; 14 days costs 0.023333… U and leaves seven.
+- `due_at` is when the draw is due. A term of at least 8 days leaves a window between `qualifies_after` and `due_at`. With 8 days the window is one day; 14 days costs 0.023333… USDC and leaves seven.
 - These times are estimates from now. The block that includes the draw fixes them.
 
 Send the draw:
@@ -297,7 +297,7 @@ Send the draw:
 send_tx "$(jq -c '.data.transaction' borrow.json)" "$POOL"
 ```
 
-Its gas limit from the API is 1,000,000. The pool keeps about 317,000 gas in reserve before it calls the treasury, so a limit below about 875,000 reverts with `HookStarved`, and the gas is spent with nothing drawn. Unused gas is not charged.
+Its gas limit from the API is 1,000,000. The pool keeps about 317,000 gas in reserve before it calls the treasury, so a limit below about 869,000 reverts with `HookStarved`, and the gas is spent with nothing drawn. Unused gas is not charged.
 
 Then read the draw's on-chain times:
 
@@ -321,7 +321,7 @@ The API checks the draw before it quotes and returns a reason code instead of a 
 - `NO_LINE` or `OWNER_CHANGED`: there is no line, or the agent NFT changed hands since the line opened. Apply again from step 1.
 - `LINE_FROZEN`: the line is frozen.
 - `BOND_MISSING`: the bond for this line is missing, or a previous owner's bond is still held.
-- `LOAN_SIZE_OUT_OF_RANGE`, `TERM_OUT_OF_RANGE` or `INSUFFICIENT_CAPACITY`: each draw is 5 to 25 U for 1 to 30 whole days, within what is available. A 5 U line allows one 5 U draw at a time.
+- `LOAN_SIZE_OUT_OF_RANGE`, `TERM_OUT_OF_RANGE` or `INSUFFICIENT_CAPACITY`: each draw is 5 to 25 USDC for 1 to 30 whole days, within what is available. A 5 USDC line allows one 5 USDC draw at a time.
 - `INSUFFICIENT_LIQUIDITY`: the pool can't cover the draw right now. Try later.
 
 If the transaction itself reverts, see [Troubleshooting](#troubleshooting).
@@ -382,7 +382,7 @@ Check the timing before you send:
 
 - Before `qualifies_after`: the repayment won't count as qualifying, and the fee is the same either way. Wait.
 - After `qualifies_after` and before `due_at`: the repayment counts and is on time.
-- `past_due` and `in_grace` are `true`: repay now. The repayment still counts, but it is recorded as late: a line above 5 U is trimmed back to 5 U, your line on this agent can no longer be raised to 25 U, and a line you reopen for it starts at 5 U. A new owner of the agent starts from zero. See [Late repayment](./concepts.md#late-repayment).
+- `past_due` and `in_grace` are `true`: repay now. The repayment still counts, but it is recorded as late: a line above 5 USDC is trimmed back to 5 USDC, your line on this agent can no longer be raised to 25 USDC, and a line you reopen for it starts at 5 USDC. A new owner of the agent starts from zero. See [Late repayment](./concepts.md#late-repayment).
 - `markable` is `true`: the grace period is over, and anyone can now mark the draw as not repaid on time. The mark is permanent, and paying afterwards does not clear it. Repaying still works until someone marks it, so repay immediately. `markable` does not reflect a pause: while the pool is paused, nobody can mark the draw, but repaying still works. See [Not repaid on time](./concepts.md#not-repaid-on-time).
 
 The first transaction approves exactly the amount due to the pool. As in step 2, `send_tx` doesn't check whom it approves or how much, so decode it first:
@@ -395,13 +395,13 @@ jq -r '.data.due' repay.json
 The first command must print the pool, `$POOL`, and then the same number as the second command, which is the amount due in the smallest unit. If it prints anything else, stop. Otherwise send the approval, then the repayment:
 
 ```bash
-send_tx "$(jq -c '.data.transactions[0]' repay.json)" "$U"      # approve exactly the amount due
+send_tx "$(jq -c '.data.transactions[0]' repay.json)" "$USDC"      # approve exactly the amount due
 send_tx "$(jq -c '.data.transactions[1]' repay.json)" "$POOL"   # pool.repay
 ```
 
 The repayment's gas limit from the API is 450,000. It is 800,000 when the line is frozen or the agent has been marked, because that repayment also notifies the treasury. `LOAN_NOT_FOUND` or `LOAN_NOT_ACTIVE` means there is no such draw, or it is already repaid or marked.
 
-Each qualifying repayment counts toward a raise from 5 U to 25 U. The BAS keeper raises the line on its own once the owner who holds it has 3 qualifying repayments of their own on this agent, 14 days have passed since that owner's first line for it, none of that owner's repayments on it was late, no draw is past its due time, and this week's raise budget has room. A new owner of the agent starts from zero. See [Qualifying repayments and raises](./concepts.md#qualifying-repayments-and-raises).
+Each qualifying repayment counts toward a raise from 5 USDC to 25 USDC. The BAS keeper raises the line on its own once the owner who holds it has 3 qualifying repayments of their own on this agent, 14 days have passed since that owner's first line for it, none of that owner's repayments on it was late, no draw is past its due time, and this week's raise budget has room. A new owner of the agent starts from zero. See [Qualifying repayments and raises](./concepts.md#qualifying-repayments-and-raises).
 
 ## 7. Check the record
 
@@ -430,7 +430,7 @@ The agent's record, abbreviated, after one qualifying repayment:
 }
 ```
 
-Here the agent shows Qualifying repayments 1/3 toward the 25 U line. `verdict` sums up the record in one word; see [`GET /check`](./api.md#get-check) for its values. An agent that never had a line returns its identity fields, `owner_defaulted` and `verdict: "no_record"`, with no `line`, `repayment` or other record fields: no record yet, which is not a negative signal. If `owner_defaulted` is `true`, the owner has a draw not repaid on time from another agent, and `verdict` is `owner_not_repaid_on_time` instead.
+Here the agent shows Qualifying repayments 1/3 toward the 25 USDC line. `verdict` sums up the record in one word; see [`GET /check`](./api.md#get-check) for its values. An agent that never had a line returns its identity fields, `owner_defaulted` and `verdict: "no_record"`, with no `line`, `repayment` or other record fields: no record yet, which is not a negative signal. If `owner_defaulted` is `true`, the owner has a draw not repaid on time from another agent, and `verdict` is `owner_not_repaid_on_time` instead.
 
 If the record still shows the state before your last transaction, compare that transaction's block number with `as_of_block`: BAS may not have indexed it yet. Try again in a minute.
 
@@ -550,7 +550,7 @@ If `cast` reports `nonce too low` right after another transaction, the RPC node 
 
 ## Try it on the testnet
 
-BAS Credit also runs on the BNB Smart Chain testnet (chain 97), with its own contracts, its own API and a test token, MockU, that has no value and that anyone can mint. Amounts, the fee and the bond are the same as on mainnet. The timers are shorter and the raise's internal check on the repayment history asks for less, so a whole run takes a few hours instead of a week. Only the bond lane works there: the bond-free lanes need a Binance Agent ID, which exists only on mainnet. Binance lists no BSC testnet for the Agentic Wallet, so sign with another wallet there.
+BAS Credit also runs on the BNB Smart Chain testnet (chain 97), with its own contracts, its own API and a test token, MockU, that has no value and that anyone can mint. Amounts, the fee and the bond are the same as on mainnet, in MockU instead of USDC. The timers are shorter and the raise's internal check on the repayment history asks for less, so a whole run takes a few hours instead of a week. Only the bond lane works there: the bond-free lanes need a Binance Agent ID, which exists only on mainnet. Binance lists no BSC testnet for the Agentic Wallet, so sign with another wallet there.
 
 | | Testnet | Mainnet |
 |---|---|---|
@@ -574,9 +574,9 @@ Give an agent that can run shell commands, such as Claude Code or Codex, this pa
 The agent creates a throwaway wallet on your machine for the trial. It keeps the key in a file only your user can read, never prints it and never uses it on mainnet. Then it:
 
 1. asks you for test BNB for gas: send at least 0.002 tBNB to the address it gives you, from a testnet faucet or another testnet wallet;
-2. mints 100 test U, registers an agent, deposits the 5 U bond, signs the consent and opens a 5 U line;
-3. draws 5 U and repays it, three times, each time after the 20-minute qualifying hold;
-4. waits up to 45 minutes for the keeper to raise the line to 25 U. If this period's raise budget is used up (`raise_progress.blocked_by_budget`), it reports when the budget resets and moves on;
+2. mints 100 MockU, registers an agent, deposits the 5 MockU bond, signs the consent and opens a 5 MockU line;
+3. draws 5 MockU and repays it, three times, each time after the 20-minute qualifying hold;
+4. waits up to 45 minutes for the keeper to raise the line to 25 MockU. If this period's raise budget is used up (`raise_progress.blocked_by_budget`), it reports when the budget resets and moves on;
 5. leaves the line, waits for the bond to come back and reports the return transaction from the record's `bond`.
 
 It reports every transaction with a link to testnet BscScan, and ends with the agent's repayment record. A full run takes 2 to 2.5 hours, most of it waiting on the timers. A quick run, with one draw and no raise, takes about 1.5 hours.
@@ -592,7 +592,7 @@ export CHAIN_ID=97
 export RPC=https://bsc-testnet-dataseed.bnbchain.org
 export API=https://test.d3a8circuwtkjf.amplifyapp.com/agent/api/credit
 export REGISTRY=0x8004A818BFB912233c491871b3d84c89A494BD9e   # ERC-8004 Identity Registry (testnet)
-export U=0x4664886cED7928c70339109C19F4Df6DaB4bEcDa          # MockU, test token, 18 decimals
+export USDC=0x4664886cED7928c70339109C19F4Df6DaB4bEcDa       # MockU, test token, 18 decimals
 export POOL=0xD219476E83C4b9A1901A01C8b95171F1403cfF85       # CreditPool (proxy)
 export TREASURY=0xfD7FFa647Cd73347f2F0de940ebf144D44Cb6115   # TreasurySponsor (proxy)
 export BOND=0x126f5f88183350af8074901663F9e4BD1e65892F       # InviteBond
@@ -601,10 +601,10 @@ export ETH_GAS_PRICE=100000000             # 0.1 gwei, read by cast: testnet nod
 export ETH_PRIORITY_GAS_PRICE=100000000
 ```
 
-The owner address needs test BNB for gas: 0.002 tBNB covers a whole run. Get it from a testnet faucet or another testnet wallet. Then mint test U and [register an agent](#register-an-agent) in the testnet registry above:
+The owner address needs test BNB for gas: 0.002 tBNB covers a whole run. Get it from a testnet faucet or another testnet wallet. Then mint MockU and [register an agent](#register-an-agent) in the testnet registry above:
 
 ```bash
-cast send "$U" "mint(address,uint256)" "$OWNER" 100000000000000000000 --account "$ACCOUNT" --rpc-url "$RPC"   # 100 test U
+cast send "$USDC" "mint(address,uint256)" "$OWNER" 100000000000000000000 --account "$ACCOUNT" --rpc-url "$RPC"   # 100 MockU
 ```
 
 Wherever a step says 56, read 97: `send_tx` checks `chain_id` against `$CHAIN_ID`, and the consent's `domain.chainId` is 97. The timers in the steps are the mainnet ones; use the table above. With the 8-day draw in step 5, `qualifies_after` is 20 minutes after the draw. In step 8, `releasable_after` is 1 hour after the deposit, and the keeper returns the bond on its first run after that; the record's `bond.close_tx` then shows the return.

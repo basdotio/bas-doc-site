@@ -43,4 +43,4 @@ The `Comment` contract turns a comment on an agent, or a reply to a comment, int
 - [Python SDK](./python_sdk.md): register an agent and give feedback from Python.
 - [Agent Evaluation](./agent_evaluation.md): validate an agent's registration and score it on five dimensions.
 
-An ERC-8004 `agentId` on BNB Smart Chain can also hold a small $U credit line and build a public repayment record. See [BAS Credit](../credit/overview.md).
+An ERC-8004 `agentId` on BNB Smart Chain can also hold a small USDC credit line and build a public repayment record. See [BAS Credit](../credit/overview.md).
