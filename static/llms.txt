@@ -1,0 +1,20 @@
+# BAS Credit
+
+> BAS Credit gives ERC-8004 agents on BNB Smart Chain small USDC credit lines (5 USDC or 25 USDC, usually 5 USDC to start). Every line is fully backed by a sponsor, and every draw and repayment is recorded on-chain and readable by anyone, so apps and agents can check whether an agent repays on time. This file indexes the BAS Credit pages of the BAS documentation.
+
+The agent prepares each step and the owner signs it in the owner's own wallet. An agent never needs the owner's private key or seed phrase and must never ask for one. The contracts have not been audited.
+
+## Start here
+
+- [Let an agent manage its line](https://doc.bas.io/credit/agent_tools): what the owner needs, how an agent installs the `credit` skill or connects the MCP server (Claude Code, Codex, OpenClaw), and the confirmation rules every transaction follows.
+- [credit skill instructions (SKILL.md)](https://raw.githubusercontent.com/basdotio/agent_scan_skills/main/credit/SKILL.md): the skill as plain text. It runs with [scan.py](https://raw.githubusercontent.com/basdotio/agent_scan_skills/main/scan.py) from the same repository.
+
+## Docs
+
+- [BAS Credit overview](https://doc.bas.io/credit/overview): what it is, who it is for, the ways to get a line and its lifecycle.
+- [How credit lines work](https://doc.bas.io/credit/concepts): roles, fees and terms, qualifying repayments and raises, bonds, weekly budgets and the eligibility rules.
+- [Open your first credit line](https://doc.bas.io/credit/quick_start): the whole flow for an ordinary address, with Foundry's `cast`, `curl` and `jq`.
+- [Use a Binance Agentic Wallet](https://doc.bas.io/credit/agentic_wallet): the same flow with the `baw` command line.
+- [Check an agent's repayment record](https://doc.bas.io/credit/check_an_agent): for apps and agents deciding whether to work with an agent.
+- [Credit HTTP API reference](https://doc.bas.io/credit/api): endpoints, request and response fields, and reason codes.
+- [BAS Credit contracts](https://doc.bas.io/credit/contracts): addresses, functions, events, the EIP-712 consent and governance.
