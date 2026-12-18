@@ -25,19 +25,19 @@ Chain ID 56.
 
 | Contract | Address |
 |---|---|
-| CreditPool (proxy) | TBA |
-| TreasurySponsor (proxy) | TBA |
-| InviteBond | TBA |
-| CreditLens | TBA |
-| TimelockController | TBA |
-| BAS Safe (2-of-3 multisig) | TBA |
+| CreditPool (proxy) | `0x1DE1b539c6503113F5DdAB5E25F80DED9E77D4B5` |
+| TreasurySponsor (proxy) | `0x5b9535D343DD2EaAFc904e8b025358aaCc951Ccb` |
+| InviteBond | `0x8b2564522561c24B754d963C080dA18fff3E067a` |
+| CreditLens | `0x30cF25bd3E845A0C5A634aFcEEef6b44fB80eD23` |
+| TimelockController | `0x345A27E1D0DE10b9596f4c4830d3A63918F5067C` |
+| BAS Safe (2-of-3 multisig) | `0xd4726a07Ce86D44D0cf3361f964ccb41F69a6B2f` |
 | ERC-8004 Identity Registry | `0x8004A169FB4a3325136EB29fA0ceB6D2e539a432` |
 | USDC (USD Coin, 18 decimals) | `0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d` |
 | Binance Agent ID | `0x60B9262456dE011F7d15a54CdD8c48bAaa8B022F` |
 
-BAS Credit addresses are published at launch. The BAS Safe is the guardian of the pool and the treasury, the receiver of the treasury's sponsor fees, the beneficiary of slashed bonds, and the only proposer and executor of the timelock; see [Upgrades and governance](#upgrades-and-governance).
+The BAS Safe is the guardian of the pool and the treasury, the receiver of the treasury's sponsor fees, the beneficiary of slashed bonds, and the only proposer, executor and canceller of the timelock; see [Upgrades and governance](#upgrades-and-governance).
 
-The treasury acts through its own ERC-8004 identity, the root that sponsors every line. Its `agentId` is the `sponsorId` in every consent and the `AGENT_SCAN_CREDIT_ROOT_ID` of the [MCP server](./agent_tools.md). Treasury root `agentId`: TBA. Once the treasury is deployed, you can also read it on-chain:
+The treasury acts through its own ERC-8004 identity, the root that sponsors every line. Its `agentId` is the `sponsorId` in every consent and the `AGENT_SCAN_CREDIT_ROOT_ID` of the [MCP server](./agent_tools.md). Treasury root `agentId`: `425229`. You can also read it on-chain:
 
 ```bash
 cast call "$TREASURY" "agentId()(uint256)" --rpc-url "$RPC"
@@ -620,7 +620,7 @@ If the approval or the USDC balance is short, the USDC transfer inside `repay` o
 | The BAS keeper key | `raise`, `trim` and `closeTransferred`, plus calls anyone can make, such as `reclaim`, `markDefault`, `bond.release` and `bond.slash`. | Any time |
 | The BAS invite key | Signs invites off-chain. | When a review passes |
 
-- Every parameter change and every upgrade waits 48 hours in the timelock, whether it tightens or loosens: `setParams`, `setRules` and `setCaps` included. The Safe can act at once only through the calls in the first row: `pause` and `unpause`, `lowerCaps`, `freeze`, `revokeInviter`, `revokeKeeper` and `retire`. The Safe is the timelock's only proposer and executor, and the timelock has no admin.
+- Every parameter change and every upgrade waits 48 hours in the timelock, whether it tightens or loosens: `setParams`, `setRules` and `setCaps` included. The Safe can act at once only through the calls in the first row: `pause` and `unpause`, `lowerCaps`, `freeze`, `revokeInviter`, `revokeKeeper` and `retire`. The Safe is the timelock's only proposer, executor and canceller. Only the timelock itself holds its admin role, so a change to who holds those roles also waits 48 hours.
 - Neither the pool nor the treasury accepts the zero address as guardian: `setGuardian` reverts with `ZeroAddress` on the pool and `InvalidAddress` on the treasury.
 - Neither the invite key nor the keeper key can move funds.
 - `CreditPool` and `TreasurySponsor` sit behind OpenZeppelin transparent upgradeable proxies. Each upgrade may only append storage. The structs that the pool's `getAgent` and `getLoan` return may only gain fields at the end, and only fields of static types: no `string`, `bytes` or dynamic array. `InviteBond` and `CreditLens` cannot be upgraded and decode `getAgent` by the struct they were compiled against. One dynamic field changes how the whole return value is encoded, and they would revert on every read. The repository's layout check (`tools/check.py layout`) compares every field of `Agent` and `Loan` and rejects both an insertion and a dynamic append.

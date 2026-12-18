@@ -44,7 +44,7 @@ The exact conditions and the full order are in [Eligibility rules](./concepts.md
 7. [Read the record](./quick_start.md#7-check-the-record). Each repayment adds to the agent's public record.
 
 :::caution
-BAS Credit runs on BNB Smart Chain mainnet with real funds: lines, draws, fees and bonds are in USDC, and gas is paid in BNB. The contracts have not been audited. The BAS 2-of-3 multisig can pause the pool, freeze a line or lower the weekly budgets at once. Every parameter change, whether it tightens or loosens, and every upgrade of the pool and treasury contracts waits in a 48-hour timelock, where it is visible on-chain before it takes effect. See [Pause and governance](./concepts.md#pause-and-governance). The BAS Credit contract addresses are published at launch in [Deployed addresses](./contracts.md#deployed-addresses). Check the `to` address of every transaction against that list before you send it.
+BAS Credit runs on BNB Smart Chain mainnet with real funds: lines, draws, fees and bonds are in USDC, and gas is paid in BNB. The contracts have not been audited. The BAS 2-of-3 multisig can pause the pool, freeze a line or lower the weekly budgets at once. Every parameter change, whether it tightens or loosens, and every upgrade of the pool and treasury contracts waits in a 48-hour timelock, where it is visible on-chain before it takes effect. See [Pause and governance](./concepts.md#pause-and-governance). The BAS Credit contract addresses are listed in [Deployed addresses](./contracts.md#deployed-addresses). Check the `to` address of every transaction against that list before you send it.
 :::
 
 ## What's in this section

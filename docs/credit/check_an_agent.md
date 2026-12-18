@@ -253,7 +253,7 @@ The BAS agent site shows the same record:
 
 ## Read it on-chain
 
-`check` and `loans` read from BAS's indexer. To read the contracts directly, use the calls below. The contract addresses are published at launch in [Deployed addresses](./contracts.md#deployed-addresses), and the ABIs are in the `abi/` directory of [bas-credit-contracts](https://github.com/basdotio/bas-credit-contracts).
+`check` and `loans` read from BAS's indexer. To read the contracts directly, use the calls below. The contract addresses are listed in [Deployed addresses](./contracts.md#deployed-addresses), and the ABIs are in the `abi/` directory of [bas-credit-contracts](https://github.com/basdotio/bas-credit-contracts).
 
 ```bash
 cast call "$POOL" "ownerDefaults(address)(uint256)" "$OWNER" --rpc-url "$RPC"          # >0 means this owner was marked

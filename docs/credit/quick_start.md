@@ -61,16 +61,16 @@ export RPC=https://bsc-dataseed.bnbchain.org
 export API=https://www.agent.bas.io/agent/api/credit
 export REGISTRY=0x8004A169FB4a3325136EB29fA0ceB6D2e539a432   # ERC-8004 Identity Registry
 export USDC=0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d       # USDC, 18 decimals
-export POOL=TBA          # CreditPool (proxy)      - published at launch
-export TREASURY=TBA      # TreasurySponsor (proxy) - published at launch
-export BOND=TBA          # InviteBond              - published at launch
-export LENS=TBA          # CreditLens              - published at launch
+export POOL=0x1DE1b539c6503113F5DdAB5E25F80DED9E77D4B5       # CreditPool (proxy)
+export TREASURY=0x5b9535D343DD2EaAFc904e8b025358aaCc951Ccb   # TreasurySponsor (proxy)
+export BOND=0x8b2564522561c24B754d963C080dA18fff3E067a       # InviteBond
+export LENS=0x30cF25bd3E845A0C5A634aFcEEef6b44fB80eD23       # CreditLens
 export OWNER=0x...       # the address that owns your agent NFT
 export ACCOUNT=owner     # the Foundry keystore that holds OWNER's key
 export AGENT_ID=...      # your agentId in the registry
 ```
 
-The contract addresses are published at launch in [Deployed addresses](./contracts.md#deployed-addresses). Set `OWNER` to the address that owns your agent and `AGENT_ID` to its `agentId`.
+The contract addresses are the ones listed in [Deployed addresses](./contracts.md#deployed-addresses). Set `OWNER` to the address that owns your agent and `AGENT_ID` to its `agentId`.
 
 Import the owner's key into a Foundry keystore. `cast` prompts for the key and a password, so the key never appears on the command line or in your shell history:
 

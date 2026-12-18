@@ -46,7 +46,7 @@ The agent needs no key and no wallet. Its machine needs Python 3.9 or later and 
 Never give an agent your private key or seed phrase, and never paste one into a tool. The agent only needs the signature your wallet produces. If you have pasted a key or seed phrase anywhere, treat it as exposed and move your funds to a new wallet.
 :::
 
-The skill applies the same rules through its instructions to the agent. It tells the agent to check each transaction before showing it to the owner: the chain id, value, target contract and approval amount, and the calldata. The skill gives the agent the calldata layout of each call: a draw's agent, amount, term, recipient and maximum fee; a repayment's draw, agent and amount due; the agent and delegate of `setDelegate`; the agent of `leave`.
+The skill applies the same rules through its instructions to the agent. It tells the agent to check each transaction before showing it to the owner: the chain id, value, target contract and approval amount, and the calldata. The skill gives the agent the calldata layout of each call and what each field must match: a draw's agent, amount and recipient, a term of the agreed days × 86,400 seconds, and a maximum fee equal to the quoted fee, never more than amount × days ÷ 3,000; a repayment's draw, agent and amount due, which must equal the principal plus fee that `credit-loans` lists for that draw; for `firstLine`, the agent, the line amount and whether it is bonded as shown to the owner, an expiry no more than about an hour ahead, and the consent the owner signed, field by field; the agent and delegate of `setDelegate`; the agent of `leave`. On any mismatch the agent stops and tells the owner.
 
 The skill makes one exception, for its testnet trial (`credit/TESTNET.md`, chain 97 only). There, the owner asking for the trial is the yes to every transaction the trial lists, and the agent creates a throwaway test key on the owner's machine, never prints it and never uses it on mainnet. It still checks every transaction. On mainnet the rules above apply in full. See [Try it on the testnet](./quick_start.md#try-it-on-the-testnet).
 
@@ -60,39 +60,39 @@ npm install
 cp .env.example .env
 ```
 
-In `.env`, set the backend URL. The seven `AGENT_SCAN_CREDIT_*` variables pin the BAS Credit deployment, and the server accepts all seven or none of them. Four of the values (the pool, treasury and bond addresses and the treasury's root id) are published at launch, so until they appear in [Deployed addresses](./contracts.md#deployed-addresses), leave all seven empty, as `.env.example` has them. Don't fill in only the values you already know, and don't write a placeholder such as `TBA`: either one stops the server from starting.
+In `.env`, set the backend URL and the seven `AGENT_SCAN_CREDIT_*` variables. They pin the BAS Credit deployment, and the server accepts all seven or none of them: `.env.example` leaves all seven empty, and setting only some of them stops the server from starting. The addresses are the ones in [Deployed addresses](./contracts.md#deployed-addresses).
 
 ```bash
 AGENT_SCAN_API_BASE=https://www.agent.bas.io/agent/api
 
-# BAS Credit on BNB Smart Chain: leave all seven empty until launch, then set all seven
-AGENT_SCAN_CREDIT_CHAIN_ID=
-AGENT_SCAN_CREDIT_POOL=
-AGENT_SCAN_CREDIT_TREASURY=
-AGENT_SCAN_CREDIT_BOND=
-AGENT_SCAN_CREDIT_ASSET=
-AGENT_SCAN_CREDIT_ROOT_ID=
-AGENT_SCAN_CREDIT_BOND_AMOUNT=
+# BAS Credit on BNB Smart Chain: set all seven, or none
+AGENT_SCAN_CREDIT_CHAIN_ID=56
+AGENT_SCAN_CREDIT_POOL=0x1DE1b539c6503113F5DdAB5E25F80DED9E77D4B5
+AGENT_SCAN_CREDIT_TREASURY=0x5b9535D343DD2EaAFc904e8b025358aaCc951Ccb
+AGENT_SCAN_CREDIT_BOND=0x8b2564522561c24B754d963C080dA18fff3E067a
+AGENT_SCAN_CREDIT_ASSET=0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d
+AGENT_SCAN_CREDIT_ROOT_ID=425229
+AGENT_SCAN_CREDIT_BOND_AMOUNT=5000000000000000000
 ```
 
-At launch, set these values.
+What each value pins:
 
 | Variable | Value | What it pins |
 |---|---|---|
 | `AGENT_SCAN_API_BASE` | `https://www.agent.bas.io/agent/api` | Required. The BAS public API. If you run your own BAS agent backend, give its root URL instead, such as `http://localhost:8080`: the server recognises a base ending in `/agent/api` as the public API and adjusts the paths it requests. |
 | `AGENT_SCAN_CREDIT_CHAIN_ID` | `56` | The chain every transaction and consent must be on. |
-| `AGENT_SCAN_CREDIT_POOL` | TBA, published at launch | CreditPool proxy: target of `borrow`, `repay`, `setDelegate` and `leave`, spender of the repayment approval, and the consent's `verifyingContract`. |
-| `AGENT_SCAN_CREDIT_TREASURY` | TBA, published at launch | TreasurySponsor proxy: target of `firstLine`. |
-| `AGENT_SCAN_CREDIT_BOND` | TBA, published at launch | InviteBond: target of `deposit` and spender of the bond approval. |
+| `AGENT_SCAN_CREDIT_POOL` | `0x1DE1b539c6503113F5DdAB5E25F80DED9E77D4B5` | CreditPool proxy: target of `borrow`, `repay`, `setDelegate` and `leave`, spender of the repayment approval, and the consent's `verifyingContract`. |
+| `AGENT_SCAN_CREDIT_TREASURY` | `0x5b9535D343DD2EaAFc904e8b025358aaCc951Ccb` | TreasurySponsor proxy: target of `firstLine`. |
+| `AGENT_SCAN_CREDIT_BOND` | `0x8b2564522561c24B754d963C080dA18fff3E067a` | InviteBond: target of `deposit` and spender of the bond approval. |
 | `AGENT_SCAN_CREDIT_ASSET` | `0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d` | USDC: every approval must go to it. |
-| `AGENT_SCAN_CREDIT_ROOT_ID` | TBA, published at launch | The treasury's ERC-8004 root id: the consent's `sponsorId`, and what a leave's `bas_line` is checked against. |
+| `AGENT_SCAN_CREDIT_ROOT_ID` | `425229` | The treasury's ERC-8004 root id: the consent's `sponsorId`, and what a leave's `bas_line` is checked against. |
 | `AGENT_SCAN_CREDIT_BOND_AMOUNT` | `5000000000000000000` | 5 USDC in smallest units: a bond approval must be for exactly this. |
 
 What happens with the seven `AGENT_SCAN_CREDIT_*` variables:
 
 - **None set:** the server starts, its seven query tools work, and the seven credit tools refuse every call.
 - **All seven set and valid:** the credit tools work against that deployment.
-- **Some, or a malformed value:** the server does not start and names the variable. Malformed includes a placeholder such as `TBA`, an address with a wrong EIP-55 checksum (write addresses all in lower case, all in upper case or with a correct checksum), two contracts with the same address, and an amount written as `5.0` or `5e18`.
+- **Some, or a malformed value:** the server does not start and names the variable. Malformed includes a placeholder such as `0x...`, an address with a wrong EIP-55 checksum (write addresses all in lower case, all in upper case or with a correct checksum), two contracts with the same address, and an amount written as `5.0` or `5e18`.
 
 Three optional variables set limits that the server applies on its own, whatever the backend returns:
 
