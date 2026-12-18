@@ -327,7 +327,7 @@ baw_preview "$(jq -c '.data.transaction' leave.json)" "$POOL"   # pool.leave
 
 The fields are explained in [step 8 of the quick start](./quick_start.md#8-leave-and-get-your-bond-back-optional). `LOAN_OPEN` means a draw is still outstanding: repay it first. The owner or the delegate can send a leave; with `baw_preview` it comes from the Agentic Wallet.
 
-The leave's `gas` is 600,000, so the preview runs with `--gasLimit 600000`. Leaving notifies the treasury, and the pool keeps about 317,000 gas in reserve before it does, so the leave needs a limit of at least about 412,000. A wallet's own estimate may fall short, and then the leave reverts with `HookStarved`. If the limit is too low, the preview fails with `351805` and nothing goes on chain.
+The leave's `gas` is 600,000, so the preview runs with `--gasLimit 600000`. Leaving notifies the treasury, and the pool keeps about 317,000 gas in reserve before it does, so the leave needs a limit of at least about 412,000. A wallet's own estimate may fall short, and then the leave reverts with `HookStarved`. If the limit is too low, the preview fails with `351805` and nothing goes on chain. Our leave from an Agentic Wallet used about 72,000.
 
 If the line had a bond, the BAS keeper returns it to `bond.depositor`, the address that deposited it, once the line has ended, nothing is outstanding and `releasable_after` has passed, 4 days after the deposit. Anyone can also call `release`, and the bond still goes to `bond.depositor`. To call it from the Agentic Wallet, preview it with `baw`. The API returns no transaction for it, so the command builds the call data for `release(agentId)` itself and leaves out `--gasLimit`: `release` does not call the treasury, so the wallet's own estimate is enough.
 
@@ -354,12 +354,13 @@ Tried on BNB Smart Chain mainnet on December 18, 2026, with a real Agentic Walle
 - registering an agent from the wallet: the agent NFT is minted to the wallet, and the wallet holds it;
 - signing the consent: `signature` was 64 bytes and `signatureRecovery` was `01`, and the signature `baw_sig` built was accepted;
 - opening a line, a 5 USDC draw with the 1,000,000 gas limit, and its repayment;
+- leaving the line with the 600,000 gas limit;
 - with developer mode on, auto-sign covered the contract calls and the consent signature: nothing had to be approved in the Binance App.
 
 Not tried yet:
 
 - sending an agent NFT out of an Agentic Wallet;
-- a bond deposit, a delegate and leaving, from an Agentic Wallet;
+- a bond deposit and a delegate, from an Agentic Wallet;
 - whether contract calls count against developer mode's daily limit, `devMode.dailyLimit` in `baw wallet settings`.
 
 Because auto-sign doesn't ask in the App, the owner's yes before each `execute` is the only check. Preview every credit action, read it, then execute it.
