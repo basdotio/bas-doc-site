@@ -252,10 +252,8 @@ function lineBonded(uint256) external view returns (bool);
 function eligibleForRaise(uint256 id) external view returns (bool);
 function reclaimableAt(uint256 id) external view returns (uint256);
 function epochRoom() external view returns (uint256);
-function trustRoom() external view returns (uint256);
 function raiseRoom() external view returns (uint256);
 function epochCap() external view returns (uint256);
-function trustCap() external view returns (uint256);
 function raiseCap() external view returns (uint256);
 function rules() external view returns (Rules memory);
 
@@ -280,8 +278,8 @@ function reclaim(uint256 id) external returns (uint256 amount);
 - `lineBonded(id)` is `true` when the line was opened on the bond lane.
 - `eligibleForRaise(id)` says whether a raise to 25 USDC passes the record checks now: a treasury line above 0 and below 25 USDC; the agent never marked and not frozen; at least 3 qualifying repayments; 14 days since its first line; an internal check on repayment history, which on the usual path is already met by the time the other conditions hold; and the current NFT holder is the line owner and has never been marked. A raise also needs room in the weekly raise budget and free treasury stake. The keeper also checks the line owner's own record off-chain: its own 3 qualifying repayments and 14 days since it first opened a line for the agent, no late repayment of its own on the agent, and no draw on the agent past its due time. See [Raises](./concepts.md#raises).
 - `reclaimableAt(id)` is when `reclaim` will succeed if nothing else happens: 30 days after the latest of the line's opening or raise, the last draw and the last repayment. It is 0 when there is nothing to reclaim or a draw is outstanding.
-- `epochRoom`, `trustRoom` and `raiseRoom` are what is left in the current weekly period for new first lines on both lanes, for first lines without a bond, and for raises. `GET /pool` reports the same values.
-- `epochCap`, `trustCap` and `raiseCap` are the three weekly caps those rooms are measured against. They sit outside `Rules`, so a `setRules` call cannot undo a cap the Safe has lowered. See [Parameters](#parameters).
+- `epochRoom` and `raiseRoom` are what is left in the current weekly period for new first lines and for raises. `GET /pool` reports the same values.
+- `epochCap` and `raiseCap` are the weekly caps those rooms are measured against. They sit outside `Rules`, so a `setRules` call cannot undo a cap the Safe has lowered. See [Parameters](#parameters).
 - `rules` returns the `Rules` struct. See [Parameters](#parameters).
 - `raise`, `trim` and `closeTransferred` can be called only by the BAS keeper key (`NotKeeper` otherwise):
   - `raise` tops a line up to 25 USDC when `eligibleForRaise` holds. Emits `Raised`.
@@ -448,7 +446,7 @@ SIG=$(cast wallet sign --data --from-file consent.json --account "$ACCOUNT")
 
 ## Parameters
 
-Mainnet values. Read the live values with `pool.getParams()`, `treasury.rules()`, `treasury.epochCap()`, `treasury.trustCap()`, `treasury.raiseCap()`, `bond.amount()` and `bond.unusedAfter()`. Every change to the pool parameters, the treasury rules or the caps goes through the 48-hour timelock, whether it tightens or loosens them. The only exception is `lowerCaps`: the Safe can lower the three weekly caps at once. See [Upgrades and governance](#upgrades-and-governance).
+Mainnet values. Read the live values with `pool.getParams()`, `treasury.rules()`, `treasury.epochCap()`, `treasury.raiseCap()`, `bond.amount()` and `bond.unusedAfter()`. Every change to the pool parameters, the treasury rules or the caps goes through the 48-hour timelock, whether it tightens or loosens them. The only exception is `lowerCaps`: the Safe can lower the weekly caps at once. See [Upgrades and governance](#upgrades-and-governance).
 
 **CreditPool `Params`**
 
@@ -516,8 +514,7 @@ Constants can change only through an upgrade.
 
 | Field | Value | Meaning |
 |---|---|---|
-| `epochCap` | 200 USDC | New first lines, both lanes together |
-| `trustCap` | 100 USDC | New first lines without a bond, within `epochCap` |
+| `epochCap` | 200 USDC | New first lines |
 | `raiseCap` | 100 USDC | Raises |
 
 A period starts when the first budget is spent after the previous one has run its 7 days.

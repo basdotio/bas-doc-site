@@ -184,19 +184,16 @@ The treasury contract caps how much new credit it hands out per 7-day period:
 
 | Budget | Per period |
 |---|---|
-| First lines, both lanes together | 200 USDC |
-| First lines without a bond (part of the 200 USDC) | 100 USDC |
+| First lines | 200 USDC |
 | Raises | 100 USDC |
 
 These are hard caps in the contract, and a budget is spent only when the transaction that uses it lands on-chain.
 
 A period lasts at least 7 days. A new one starts only when a budget is next spent after the current one has run its 7 days, so a period can last longer and the boundaries move later over time. `GET /pool` reports the earliest time the next period can start (`budgets.next_epoch_at`).
 
-A first line here is any line opened with `treasury.firstLine`, not only an agent's very first line. A line reopened after an earlier one closed counts too, `returning` lines included: a 25 USDC `returning` line uses 25 USDC of the 200 USDC budget and 25 USDC of the 100 USDC budget for lines without a bond.
+A first line here is any line opened with `treasury.firstLine`, not only an agent's very first line. A line reopened after an earlier one closed counts too, `returning` lines included: a 25 USDC `returning` line uses 25 USDC of the 200 USDC budget.
 
-- When the first-line budget is used up, `eligibility` and `line` return `EPOCH_FULL`.
-- When the budget for lines without a bond cannot cover the line and no bond of the owner's is in place, they return `TRUST_FULL`. If the owner's bond is in place, the line opens on the bond lane instead, as a 5 USDC line.
-- Both responses include `retry_at`, the earliest time the next period can start.
+- When this week's budget has no room for the line, `eligibility` and `line` return `EPOCH_FULL` with `retry_at`, the earliest time the next period can start.
 - A raise that does not fit in the raise budget waits for the next period. `check` then shows `raise_progress.blocked_by_budget: true` and when the budget resets.
 
 An owner can open a line for the same agent only once per period. A budget is spent when a line opens and is not given back when the line closes, so without this rule one owner could use up the week's budget by opening a line, leaving and opening it again. If you apply again for an agent in the period in which you already opened a line for it, `eligibility` and `line` return `LINE_OPENED_THIS_EPOCH` with `retry_at`. A line opened in an earlier period can be reopened right away. The BAS backend enforces this rule when it reviews an application; it is not in the contract.
@@ -255,7 +252,7 @@ Every way to get a line needs these. The table lists them in the order they run,
 | C-6 | The pool is not paused. | `POOL_PAUSED` |
 | C-13 | Neither the agent nor the owner is on the BAS block list. | `BLOCKED` |
 | C-7 | The treasury has enough free backing for the line. | `TREASURY_FULL` |
-| C-8 | This week's first-line budget has room for the line. | `EPOCH_FULL` |
+| C-8 | This week's budget has room for the line. | `EPOCH_FULL` |
 
 C-7 and C-8 use the amount of the line chosen for you. If the agent can only use a bond, they are checked with 5 USDC before you are asked to deposit, so you are not asked for a bond in a week whose budget is already used.
 
@@ -318,7 +315,7 @@ The backend does not simply pick the highest line. It goes through these steps i
 
    This step comes before the work tier: a returning owner whose last line stayed at 5 USDC gets a 5 USDC `returning` line even if W-1 to W-4 pass.
 4. **First application, or a new owner.** If your Agent ID has already been used (A-6), only the bond lane is open. If W-1 to W-4 pass, you get a 25 USDC `agent_id_work` line; otherwise a 5 USDC `agent_id` line. Both use up your Agent ID's one-time use.
-5. **Budget for lines without a bond.** If this week's budget cannot cover the line chosen in step 3 or 4, you get a 5 USDC `bond` line when your bond is in place, and `TRUST_FULL` with `retry_at` when it is not.
+5. **Room this week.** If this week's budget has no room for the line chosen in steps 1 to 4, you get `EPOCH_FULL` with `retry_at`.
 
 The response gives the result in `status` (`ready`, `need_bond` or `rejected`) and, when a line is available, in `tier.basis`.
 

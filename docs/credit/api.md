@@ -224,7 +224,7 @@ Example response, `ready`:
   `tier.bonded` is `true` on the bond lane. [Eligibility rules](./concepts.md#eligibility-rules) explains when each basis applies.
 - `checks` lists every check by its rule number. `status` is `pass`, `fail` or `skipped`. `skipped` means an earlier check already decided the outcome. A failed check inside a tier group, such as `W-1` above, only means that tier is out of reach.
 - `notes` holds plain-English notes. With `need_bond` it includes `The bond channel only opens a 5 USDC line; a raise to 25 USDC comes from the repayment record.`: a bond opens only a 5 USDC line, and the line can later be raised to 25 USDC on qualifying repayments. If a previous owner's bond is still held for the agent, a note says that depositing your own bond refunds theirs in the same transaction, or that you can wait until it is released and apply again for a line without a bond. On the bond lane, once your bond has been in the bond contract for the 4-day minimum, anyone can send it back to you, and `firstLine` reverts with `BondRequired` if that happens before it lands. A note then says so (`The bond was posted more than 4 days ago, so anyone can now send it back to the depositor; …`): send `firstLine` right away, and deposit the bond again if it has come back. The same note comes with the `firstLine` transaction from `POST /line`.
-- `retry_at` is present with `EPOCH_FULL`, `TRUST_FULL` and `LINE_OPENED_THIS_EPOCH`: the earliest start of the next weekly budget period.
+- `retry_at` is present with `EPOCH_FULL` and `LINE_OPENED_THIS_EPOCH`: the earliest start of the next weekly budget period.
 - `consent` is the complete EIP-712 request for the owner to sign as is, for example with `eth_signTypedData_v4` or `cast wallet sign --data`. Its `deadline` is one hour after the request. `sponsorId` is the treasury's own `agentId`, and `verifyingContract` is the CreditPool proxy. See [Consent (EIP-712)](./contracts.md#consent-eip-712).
 - If the agent's most recent BAS Agent Doctor result does not meet A-3 (an L2 or higher response from its declared endpoint within the last 14 days), the request runs a Doctor check on the spot, which can take up to about 45 seconds. Give the request a client timeout longer than that. After a passing check, no new on-the-spot check runs for 14 days; after a result below L2 or a timeout, none runs for 1 hour. The check carries on if your client disconnects, and a disconnect does not start the 1-hour wait. If the Doctor itself fails, the API returns an internal error and no wait applies.
 
@@ -350,9 +350,9 @@ Example response:
 - `maxPremiumBps` must be `0`, `sponsorId` must be the treasury's `agentId`, `owner` must be the agent's current owner, and `nonce` must equal `pool.nonces(agentId)`. Otherwise the API answers `BAD_CONSENT`.
 - A rejection has `code` `1`, `data.status` `rejected` and the same structure, with `reason` and without `tier`:
   - `NEED_BOND` comes with `bond_transactions`.
-  - `EPOCH_FULL`, `TRUST_FULL` and `LINE_OPENED_THIS_EPOCH` come with `retry_at`.
+  - `EPOCH_FULL` and `LINE_OPENED_THIS_EPOCH` come with `retry_at`.
   - `INVITE_PENDING` for the same owner and the same agent comes with `invite` and the `transaction` of the invite already issued, built with the consent you just posted. Send it before `invite.expiry`.
-  - Before it attaches any transaction, the API reads the chain again: the invite key is still allowed, the invite is unused, the bond rules hold, and the weekly budgets and the treasury have room. If one of these fails, it answers `INVITES_PAUSED`, `BOND_MISSING`, `TREASURY_FULL`, `EPOCH_FULL` or `TRUST_FULL` instead, or `INVITE_PENDING` without a transaction when the invite has already been used. You never receive a transaction that would revert for these reasons.
+  - Before it attaches any transaction, the API reads the chain again: the invite key is still allowed, the invite is unused, the bond rules hold, and the weekly budgets and the treasury have room. If one of these fails, it answers `INVITES_PAUSED`, `BOND_MISSING`, `TREASURY_FULL` or `EPOCH_FULL` instead, or `INVITE_PENDING` without a transaction when the invite has already been used. You never receive a transaction that would revert for these reasons.
 - `INVITE_PENDING` without a transaction: check the record first with `GET /check?agent_id=…`. If a line is open, the invite has been used. Otherwise an unexpired invite issued for this agent to a different owner is in the way. Wait for it to expire, at most 30 minutes, then call `GET /eligibility` again.
 - To sign with a Binance Agentic Wallet, see [Use a Binance Agentic Wallet](./agentic_wallet.md).
 
@@ -910,10 +910,8 @@ Example response:
     "defaults": { "count": 0, "principal_usd": "0" },
     "budgets": {
       "first_line_room_usd": "200",
-      "no_bond_room_usd": "100",
       "raise_room_usd": "100",
       "first_line_cap_usd": "200",
-      "no_bond_cap_usd": "100",
       "raise_cap_usd": "100",
       "next_epoch_at": 1796601600
     },
@@ -927,7 +925,7 @@ Example response:
 - `total_line_usd` and `active_lines`: lines open now and their total. `principal_out_usd` and `active_loans`: draws outstanding and their total.
 - `loans_repaid`, `volume_repaid_usd` and `fees_paid_usd`: draws repaid to date, their principal and their fees.
 - `defaults`: the number of draws marked not repaid on time and their principal.
-- `budgets` is what is left in the current weekly period: `first_line_room_usd` for new first lines on both lanes (`treasury.epochRoom()`), `no_bond_room_usd` for first lines without a bond (`treasury.trustRoom()`), and `raise_room_usd` for raises (`treasury.raiseRoom()`). `first_line_cap_usd`, `no_bond_cap_usd` and `raise_cap_usd` are the full budget of each per period (`treasury.epochCap()`, `trustCap()` and `raiseCap()`). Once a period has ended, each room is back to its cap. If a cap is lowered below what this period has already used, its room is 0, so cap minus room is not always the amount used. `next_epoch_at` is the earliest time the next period can start. See [Weekly budgets](./concepts.md#weekly-budgets).
+- `budgets` is what is left in the current weekly period: `first_line_room_usd` for new first lines (`treasury.epochRoom()`) and `raise_room_usd` for raises (`treasury.raiseRoom()`). `first_line_cap_usd` and `raise_cap_usd` are the full budget of each per period (`treasury.epochCap()` and `raiseCap()`). Once a period has ended, each room is back to its cap. If a cap is lowered below what this period has already used, its room is 0, so cap minus room is not always the amount used. `next_epoch_at` is the earliest time the next period can start. See [Weekly budgets](./concepts.md#weekly-budgets).
 - `evidence`: the pool and treasury contract addresses.
 - `as_of_block` and `as_of_time` apply to the totals; `budgets` is read from the chain on each request. See [How current the data is](#how-current-the-data-is).
 
@@ -988,7 +986,7 @@ Ignore a `kind` you don't recognize: new kinds may be added.
 
 ## Reason codes
 
-`data.reason` takes one of these 35 values. Rule numbers such as C-4 refer to [Eligibility rules](./concepts.md#eligibility-rules).
+`data.reason` takes one of these 34 values. Rule numbers such as C-4 refer to [Eligibility rules](./concepts.md#eligibility-rules).
 
 | `reason` | Meaning | `next_step` | What to do |
 |---|---|---|---|
@@ -1002,8 +1000,7 @@ Ignore a `kind` you don't recognize: new kinds may be added.
 | `LINE_OPENED_THIS_EPOCH` | This owner already opened a line for this agent in the current weekly budget period (C-14). | `retry_at` | Apply again after `retry_at`. A line opened in an earlier period can be reopened without waiting. |
 | `POOL_PAUSED` | The pool is paused (C-6, or at draw time). | `retry_later` | Try again after the pause. Repayments still work while paused. |
 | `TREASURY_FULL` | The treasury does not have enough free stake for this line, or to lock the fee of this draw (C-7). | `retry_later` | Try again later. |
-| `EPOCH_FULL` | This week's budget for new first lines is used up (C-8). | `retry_at` | Apply again after `retry_at`. |
-| `TRUST_FULL` | This week's budget for first lines without a bond is too small for the tier, and no bond is in place. | `retry_at` | Apply again after `retry_at`. A line on the bond lane does not use this budget. |
+| `EPOCH_FULL` | This week's budget has no room for this line (C-8). | `retry_at` | Apply again after `retry_at`. |
 | `BLOCKED` | The agent or the owner is on the BAS block list (C-13). | `not_available` | Nothing. |
 | `BAD_CONSENT` | A consent field is wrong: `agentId`, `sponsorId`, `owner`, `maxPremiumBps`, `nonce` or `deadline` (C-9). | `sign_consent` | Take a fresh `consent` from `GET /eligibility`, sign it unchanged, and post it within 30 minutes. |
 | `BAD_SIGNATURE` | The consent signature does not verify against the owner (C-10). | `sign_consent` | Sign the consent again with the owner's key or contract wallet. |

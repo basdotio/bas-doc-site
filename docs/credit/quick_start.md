@@ -136,7 +136,7 @@ Common rejections:
 
 - `ALREADY_LINED`: the agent already has a line. Go to [step 5](#5-draw-on-the-line).
 - `OWNER_HAS_LINE`: the owner already has another line or an unused invitation. An owner has one at a time.
-- `EPOCH_FULL` or `TRUST_FULL`: this week's budget for new lines, or for bond-free lines, is used up. `jq '.data.retry_at' eligibility.json` gives the time to try again.
+- `EPOCH_FULL`: this week's budget has no room for this line. `jq '.data.retry_at' eligibility.json` gives the time to try again.
 - `LINE_OPENED_THIS_EPOCH`: you already opened a line for this agent in the current weekly budget period, and it has since closed. An owner opens a line for the same agent once per period; `retry_at` is when the next one starts.
 - `AGENT_NOT_FOUND`: there is no such `agentId` in the registry. Check `AGENT_ID`.
 - `POOL_PAUSED`, `RATE_LIMITED` or `CREDIT_UNAVAILABLE`: try again later.
@@ -525,7 +525,7 @@ Common reverts when you send a transaction:
 | `BondRequired` | The line is on the bond lane, and the current owner's bond is not in place | Deposit the bond (step 2) |
 | `StaleBond` | A previous owner's bond is still held, and the line is bond-free | Deposit your own bond, which returns theirs, or wait until theirs is returned. Then start again at step 1 |
 | `AlreadyLined` | The agent already has a line from the treasury, for example because the same `firstLine` already went through | Check the record (step 7). If the line is there, go on to step 5 |
-| `EpochCapReached` / `TrustCapReached` | This week's budget for new lines, or for bond-free lines, ran out after the API checked it, for example because other lines opened at the same time | Run step 1 again. If it answers `EPOCH_FULL` or `TRUST_FULL`, try again after `retry_at` |
+| `EpochCapReached` / `TrustCapReached` | This week's budget ran out after the API checked it, for example because other lines opened at the same time | Run step 1 again. If it answers `EPOCH_FULL`, try again after `retry_at` |
 | `FeeTooHigh` | The fee rose above the quote | Get a new quote (step 5) |
 | `InvalidParams` | The draw's `to` is the pool contract itself. The API refuses such a quote with `INVALID_REQUEST`, so this only happens with a transaction built some other way | Get a new quote (step 5) with another `to` |
 | `BorrowBlockedByBacker` | The agent NFT changed hands since the line opened, or the bond is missing | Check the record (step 7) and apply again from step 1 |
