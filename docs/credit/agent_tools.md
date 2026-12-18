@@ -48,8 +48,6 @@ Never give an agent your private key or seed phrase, and never paste one into a 
 
 The skill applies the same rules through its instructions to the agent. It tells the agent to check each transaction before showing it to the owner: the chain id, value, target contract and approval amount, and the calldata. The skill gives the agent the calldata layout of each call and what each field must match: a draw's agent, amount and recipient, a term of the agreed days × 86,400 seconds, and a maximum fee equal to the quoted fee, never more than amount × days ÷ 3,000; a repayment's draw, agent and amount due, which must equal the principal plus fee that `credit-loans` lists for that draw; for `firstLine`, the agent, the line amount and whether it is bonded as shown to the owner, an expiry no more than about an hour ahead, and the consent the owner signed, field by field; the agent and delegate of `setDelegate`; the agent of `leave`. On any mismatch the agent stops and tells the owner.
 
-The skill makes one exception, for its testnet trial (`credit/TESTNET.md`, chain 97 only). There, the owner asking for the trial is the yes to every transaction the trial lists, and the agent creates a throwaway test key on the owner's machine, never prints it and never uses it on mainnet. It still checks every transaction. On mainnet the rules above apply in full. See [Try it on the testnet](./quick_start.md#try-it-on-the-testnet).
-
 ## Run the MCP server
 
 BAS does not run a hosted endpoint for this server. You run it yourself. It needs Node.js 20.12 or later, because it loads `.env` with a Node.js function added in 20.12. On an older version it skips `.env` with a warning and, unless you have set the variables in your shell, stops because `AGENT_SCAN_API_BASE` is missing.
@@ -272,7 +270,7 @@ Add the two `export` lines to your shell profile and restart your agent client, 
 
 `AGENT_SCAN_API_BASE` is the BAS public API. If you run your own BAS agent backend, give its root URL instead; `scan.py` recognises a base ending in `/agent/api` and adjusts the paths it requests.
 
-To update, download both files again. This installs the skill for mainnet. Its testnet trial guide, `credit/TESTNET.md`, is at [github.com/basdotio/agent_scan_skills](https://github.com/basdotio/agent_scan_skills/blob/main/credit/TESTNET.md).
+To update, download both files again.
 
 **Or clone the repository**, to update with `git pull` and to get the other Agent Scan skills too. Link the skill folder rather than copying the whole repository into a skills directory: Claude Code does not load a skill nested one level deeper.
 
