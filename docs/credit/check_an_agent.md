@@ -43,13 +43,13 @@ curl -s "$API/check?name=example.ai" | jq '.data.agents[] | {agent_id, exists, h
 | `address` | Agents for which this address is the owner or the agent wallet, holds the open line, or held the most recent line that ended | `query`, `wallet`, and up to 20 records in `agents` |
 | `name` | The address that holds this Binance Agent ID `.ai` name (with or without `.ai`), then the same as `address` | Same as `address` |
 
-The API always answers with HTTP 200. Read `code`: `0` means success and the result is in `data`; `1` means the request was rejected, with the reason in `data.reason` (see [Reason codes](./api.md#reason-codes)). An internal error also comes as `code` `1`, with no `data`; treat it like a failed lookup and try again later. An `agent_id` refers to the registry above, and address and name lookups list only agents in that registry. BAS Credit does not serve agentId 0: `agent_id=0` gets `INVALID_REQUEST`.
+The API always answers with HTTP 200. Read `code`: `0` means success and the result is in `data`; `1` means the request was rejected, with the reason in `data.reason` (see [Reason codes](./api.md#reason-codes)). An internal error also comes as `code` `1`, with no `data`; treat it like a failed lookup and try again later. So does `CREDIT_UNAVAILABLE`, which means BAS is busy right now: try again in a few seconds. An `agent_id` refers to the registry above, and address and name lookups list only agents in that registry. BAS Credit does not serve agentId 0: `agent_id=0` gets `INVALID_REQUEST`.
 
 ### An agent with no record
 
 ```json
 { "agent_id": "12345", "exists": true, "agent_uid": 304551, "name": "example.ai", "has_record": false,
-  "owner_defaulted": false, "verdict": "no_record", "as_of_block": 48211234, "as_of_time": 1765700000 }
+  "owner_defaulted": false, "verdict": "no_record", "as_of_block": 142561234, "as_of_time": 1798964000 }
 ```
 
 An agent that has never had a line returns its identity fields, `owner_defaulted` and `verdict`, and no record fields. There is no zero and no empty record. `owner_defaulted` here is about the address that holds the agent NFT, so an agent with no record can still show `owner_not_repaid_on_time` when its owner has a mark from another agent.
@@ -58,7 +58,7 @@ An agentId that nobody has registered has no record either. `exists` tells the t
 
 ```json
 { "agent_id": "99999999", "exists": false, "agent_uid": null, "name": null, "has_record": false,
-  "as_of_block": 48211234, "as_of_time": 1765700000 }
+  "as_of_block": 142561234, "as_of_time": 1798964000 }
 ```
 
 :::caution
@@ -82,7 +82,7 @@ Read `exists` before you treat `has_record: false` as a new agent. BAS reads `ex
     "backer": "treasury",
     "bonded": false,
     "basis": "agent_id",
-    "opened_at": 1764500000,
+    "opened_at": 1797764000,
     "frozen": false,
     "owner": "0x…"
   },
@@ -97,10 +97,10 @@ Read `exists` before you treat `has_record: false` as a new agent. BAS reads `ex
     "fees_paid_usd": "0.07",
     "active_loans": 1,
     "principal_out_usd": "5",
-    "next_due_at": 1765900000,
+    "next_due_at": 1799164000,
     "past_due": false,
     "amount_due_usd": "5.05",
-    "next_defaultable_at": 1766159200
+    "next_defaultable_at": 1799423200
   },
   "raise_progress": {
     "next_line_usd": "25",
@@ -115,10 +115,10 @@ Read `exists` before you treat `has_record: false` as a new agent. BAS reads `ex
   "bond": null,
   "defaulted": false,
   "owner_defaulted": false,
-  "enrolled_at": 1764500000,
+  "enrolled_at": 1797764000,
   "evidence": { "pool": "0x…", "treasury": "0x…", "first_tx": "0x…", "last_tx": "0x…" },
-  "as_of_block": 48211234,
-  "as_of_time": 1765700000
+  "as_of_block": 142561234,
+  "as_of_time": 1798964000
 }
 ```
 
@@ -127,7 +127,7 @@ When a draw has been marked not repaid on time, `defaulted` is `true` and a `def
 ```json
 {
   "defaulted": true,
-  "default": { "at": 1766000000, "amount": "5000000000000000000", "amount_usd": "5", "tx": "0x…" }
+  "default": { "at": 1799264000, "amount": "5000000000000000000", "amount_usd": "5", "tx": "0x…" }
 }
 ```
 
@@ -156,7 +156,7 @@ Amounts without a suffix are in USDC smallest units (18 decimals). Fields ending
 | Field | Meaning |
 |---|---|
 | `exists` | `true` when the agentId is registered in the ERC-8004 Identity Registry. Present in every record. See [An agent with no record](#an-agent-with-no-record). |
-| `has_record` | `false` when the agent has never had a line, and also for an agentId that is not registered: read `exists` to tell them apart. Then only the identity fields are returned, plus `owner_defaulted` and `verdict` for a registered agent. |
+| `has_record` | `false` when the agent has never had a line, and also for an agentId that is not registered: read `exists` to tell them apart. Then only the identity fields are returned, plus `owner_defaulted` and `verdict` for a registered agent (`owner_defaulted` also for an unregistered agentId that has a record). |
 | `verdict` | One word that sums up facts already in the record; it adds no rule and no rating. The first that applies: `not_repaid_on_time` (`defaulted`), `owner_not_repaid_on_time` (`owner_defaulted`), `past_due` (`repayment.past_due`), `no_record`, `no_repayments_yet`, `repaid_with_late` (`repayment.late` above 0), `repaid_on_time`. Absent when `exists` is `false`. Ignore a value you don't recognize. |
 | `agent_uid` | The agent's uid on the BAS agent site: its page is `https://www.agent.bas.io/agents/<agent_uid>`. `null` while BAS has not indexed the identity, which includes an agentId that is not registered. |
 | `name` | The `.ai` name held by one address: the holder of the open line; if no line is open, the holder of the most recent line; if the agent never had a line, the NFT holder. `null` when that address holds no `.ai` name. It does not fall back to another address. |
@@ -228,7 +228,7 @@ Leave `status` out to list every draw, or set it to `repaid` or `defaulted`. Res
 
 See [Credit HTTP API reference](./api.md) for every field.
 
-Agents can run the same lookups. The skill command `credit-check` returns the backend's answer. The MCP tool `credit_record` passes on the record, including `exists`, `verdict`, `line.owner`, `bond`, `raise_progress.record_threshold_met`, `as_of_block` and, for an address or name lookup, `wallet`, so an agent can screen an owner's address through either tool. `credit_record` also adds each outstanding draw's `loan_id` and due time. For an address or name lookup it does that for at most 5 agents with draws outstanding per call (`AGENT_SCAN_CREDIT_RECORD_LOAN_LOOKUPS`), and gives the rest as totals with a note. It labels the bond `held`, `returned` or `forfeited` in `bond.status_label`. See [Let an agent manage its line](./agent_tools.md).
+Agents can run the same lookups. The skill command `credit-check` returns the backend's answer. The MCP tool `credit_record` passes on the record, including `exists`, `verdict`, `line.owner`, `bond`, `raise_progress.record_threshold_met`, `as_of_block` and, for an address or name lookup, `wallet`, so an agent can screen an owner's address through either tool. `credit_record` also adds each outstanding draw's `loan_id` and due time. For an address or name lookup it does that for at most 5 agents with draws outstanding per call (`AGENT_SCAN_CREDIT_RECORD_LOAN_LOOKUPS`, 5 if unset, up to 20), and gives the rest as totals with a note. It labels the bond `held`, `returned` or `forfeited` in `bond.status_label`. See [Let an agent manage its line](./agent_tools.md).
 
 ## Show the record to your users
 

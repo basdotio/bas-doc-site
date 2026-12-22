@@ -76,7 +76,7 @@ function getParams() external view returns (Params memory);
 - `borrow` draws on the line. The caller must be the agent's NFT owner or its delegate, otherwise it reverts with `NotController`. It reverts while the pool is paused.
   - `amount` must be within 5 to 25 USDC and no more than the line has available.
   - `term` is in seconds, from 1 to 30 days. The HTTP API takes whole days.
-  - `to` receives the USDC. It does not have to be the owner, but it must not be the zero address or the pool itself. A draw to the pool reverts with `InvalidParams`.
+  - `to` receives the USDC. It does not have to be the owner, but it must not be the pool itself or the zero address. A draw to the pool reverts with `InvalidParams`; one to the zero address reverts in the USDC transfer.
   - `maxFee` caps the fee. If the fee would be higher, the call reverts with `FeeTooHigh`. The HTTP API sets it to the quoted fee.
   - Before it pays out, the pool asks the treasury. The treasury says yes only when the current NFT holder is the line owner (`lineOwner`) and, on the bond lane, that owner's own bond is in place. On a line without a bond, a bond from another wallet blocks the draw. A refusal reverts with `BorrowBlockedByBacker`.
   - It needs a gas limit of at least about 869,000; send 1,000,000. Emits `Borrowed`.
@@ -248,7 +248,7 @@ function reclaim(uint256 id) external returns (uint256 amount);
   - The invite must not have expired, and its `expiry` must be no more than 1 hour ahead (`InviteExpired` otherwise). BAS signs invites for 30 minutes.
   - `amount` must be the first tier (5 USDC) or the second (25 USDC). The bond lane (`bonded`) opens 5 USDC only.
   - On the bond lane the consenting owner's own bond must be in place (`BondRequired`). Without a bond, a bond someone else posted on the agent blocks the line (`StaleBond`).
-  - The owner must never have been marked (`OwnerDefaulted`), and the weekly budgets must have room (`EpochCapReached`, `TrustCapReached`).
+  - The owner must never have been marked (`OwnerDefaulted`), and this week's budget must have room (`EpochCapReached`, `TrustCapReached`).
   - The pool then checks the consent: the owner in it is the current NFT holder and signed it, with the right nonce (`BadConsent` otherwise), before its deadline (`ConsentExpired`).
   - Records `lineOwner` and `lineBonded`. Emits `Invited` and `FirstLine`, and the pool emits `SponsorChanged`, `PremiumSet` and `Vouched`.
 - `agentId` is the treasury's identity. It is the `sponsorId` in every consent.
@@ -591,7 +591,7 @@ If the approval or the USDC balance is short, the USDC transfer inside `repay` o
 | Who | What | When |
 |---|---|---|
 | The BAS Safe, a 2-of-3 multisig (the guardian of the pool and the treasury) | Pause the pool for up to 14 days at a time, repeatable, and unpause it. Revoke an invite key (`revokeInviter`) or the keeper (`revokeKeeper`). Lower any of the three weekly caps (`lowerCaps`; they cannot go up this way). Freeze a line (`freeze`). Take treasury stake that backs no line out, to the Safe only (`retire`). | Immediately |
-| The `TimelockController`, 48-hour delay (the owner of the pool, the treasury and both proxy admins) | Upgrade the pool or the treasury. Change pool parameters and settings (`setParams`, `setDepositor`, `setDepositCap`, `setOpenDeposits`, `setGuardian` and others). Change treasury settings (`setInviter`, `setKeeper`, `setRules`, `setCaps`, `setFeeSink`, `setGuardian`, `unfreeze`, `rescue` of tokens other than USDC). | 48 hours after it is scheduled. Pending operations are visible on chain before they run. |
+| The `TimelockController`, 48-hour delay (the owner of the pool, the treasury and both proxy admins) | Upgrade the pool or the treasury. Change pool parameters and settings (`setParams`, `setDepositor`, `setDepositCap`, `setOpenDeposits`, `setGuardian` and others). Change treasury settings (`setInviter`, `setKeeper`, `setRules`, `setCaps`, `setFeeSink`, `setGuardian`, `unfreeze`, `rescue` of tokens other than USDC). As the pool's owner it can also pause and unpause the pool. | 48 hours after it is scheduled. Pending operations are visible on chain before they run. |
 | The BAS keeper key | `raise`, `trim` and `closeTransferred`, plus calls anyone can make, such as `reclaim`, `markDefault`, `bond.release` and `bond.slash`. | Any time |
 | The BAS invite key | Signs invites off-chain. | When a review passes |
 

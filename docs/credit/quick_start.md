@@ -45,7 +45,7 @@ The bond-free lanes need, among other checks, that:
 
 - the owner address has held a Binance Agent ID for 7 days;
 - the agent has been registered for 7 days;
-- the agent answers on an endpoint it declares in its registration file. BAS Agent Doctor checks this, and checks again on the spot when you ask for eligibility.
+- the agent answers on an endpoint it declares in its registration file. BAS Agent Doctor checks this, and checks again on the spot when you ask for eligibility and the other conditions are met.
 
 See [Eligibility rules](./concepts.md#eligibility-rules) for the full list. You don't pick a lane: the API checks the lanes in a fixed order and gives you the first one your agent qualifies for. An owner reapplying with a record gets the `returning` lane, even when the agent would qualify for a larger first line. If the owner is a Binance Agentic Wallet, follow [Use a Binance Agentic Wallet](./agentic_wallet.md) instead.
 
@@ -106,7 +106,7 @@ curl -s "$API/eligibility?agent_id=$AGENT_ID" > eligibility.json
 jq '{code, status: .data.status, reason: .data.reason, tier: .data.tier, next_step: .data.next_step}' eligibility.json
 ```
 
-The call can take up to about a minute. When the agent's last endpoint check is too old or not good enough, the API checks the endpoint again on the spot, for at most about 45 seconds. If that check comes up short, the next one can run an hour later.
+The call can take up to about a minute. When the agent's last endpoint check is too old or not good enough and the other conditions for a line without a bond are met, the API checks the endpoint again on the spot, for at most about 45 seconds. If that check comes up short, the next one can run an hour later.
 
 Expected output for an agent that qualifies for a bond-free line:
 
@@ -129,6 +129,8 @@ Expected output for an agent that qualifies for a bond-free line:
 | `rejected` | 1 | No line for now. `reason` says why and `next_step` what to do. There is no `tier` and no consent | See below |
 
 `tier.basis` names the lane: `bond` (5 USDC), `agent_id` (5 USDC), `agent_id_work` (25 USDC) or `returning` (the same owner reapplying with a record). Amounts are in the smallest unit of USDC, 18 decimals, with a `_usd` value next to each (1 USDC = 1 USD).
+
+With `need_bond`, `jq '.data.missing' eligibility.json` lists what your agent still lacks for a line without a bond, for example `["NO_AGENT_ID", "AGENT_TOO_NEW", "ENDPOINT_SILENT"]` for a new agent whose owner has no Binance Agent ID. See [`GET /eligibility`](./api.md#get-eligibility) for each code.
 
 Common rejections:
 
@@ -198,7 +200,7 @@ Read it before you sign. Abbreviated, it looks like this:
 {
   "primaryType": "Consent",
   "domain": { "name": "BAS Credit", "version": "1", "chainId": 56, "verifyingContract": "0x…" },
-  "message": { "agentId": "12345", "sponsorId": "…", "owner": "0x…", "maxPremiumBps": "0", "nonce": "0", "deadline": "1797318000" }
+  "message": { "agentId": "12345", "sponsorId": "…", "owner": "0x…", "maxPremiumBps": "0", "nonce": "0", "deadline": "1797750000" }
 }
 ```
 
@@ -207,7 +209,7 @@ Check that:
 - `domain.chainId` is 56 and `domain.verifyingContract` is `$POOL`;
 - `message.agentId` is your agent and `message.owner` is `$OWNER`;
 - `message.sponsorId` is the treasury's identity and `message.maxPremiumBps` is `"0"`;
-- `message.deadline` is about 1 hour after step 1. To read a Unix time, run `date -u -r 1797318000` on macOS or `date -u -d @1797318000` on Linux.
+- `message.deadline` is about 1 hour after step 1. To read a Unix time, run `date -u -r 1797750000` on macOS or `date -u -d @1797750000` on Linux.
 
 If any item doesn't match, stop and don't sign. When they all match, sign the saved file:
 
@@ -235,7 +237,7 @@ Expected output:
   "code": 0,
   "status": "ready",
   "reason": null,
-  "invite": { "basis": "agent_id", "amount": "5000000000000000000", "amount_usd": "5", "bonded": false, "expiry": 1797315600 }
+  "invite": { "basis": "agent_id", "amount": "5000000000000000000", "amount_usd": "5", "bonded": false, "expiry": 1797747600 }
 }
 ```
 
@@ -276,8 +278,8 @@ Expected output:
   "principal_usd": "5",
   "fee_usd": "0.013333333333333333",
   "due_usd": "5.013333333333333333",
-  "due_at": 1798012800,
-  "qualifies_after": 1797926400,
+  "due_at": 1798444800,
+  "qualifies_after": 1798358400,
   "counts_toward_qualified": true
 }
 ```
@@ -306,9 +308,9 @@ curl -s "$API/loans?agent_id=$AGENT_ID&status=active" | jq '.data.items[] | {loa
 ```json
 {
   "loan_id": "7",
-  "due_at": 1798012812,
-  "qualifies_after": 1797926412,
-  "defaultable_at": 1798272012
+  "due_at": 1798444812,
+  "qualifies_after": 1798358412,
+  "defaultable_at": 1798704012
 }
 ```
 
@@ -372,7 +374,7 @@ Expected output:
   "past_due": false,
   "in_grace": false,
   "markable": false,
-  "qualifies_after": 1797926412
+  "qualifies_after": 1798358412
 }
 ```
 
@@ -419,12 +421,12 @@ The agent's record, abbreviated, after one qualifying repayment:
   "name": "example.ai",
   "has_record": true,
   "verdict": "repaid_on_time",
-  "line": { "amount_usd": "5", "available_usd": "5", "backer": "treasury", "bonded": false, "basis": "agent_id", "opened_at": 1797314760, "frozen": false, "owner": "0x…" },
+  "line": { "amount_usd": "5", "available_usd": "5", "backer": "treasury", "bonded": false, "basis": "agent_id", "opened_at": 1797746760, "frozen": false, "owner": "0x…" },
   "repayment": { "loans_repaid": 1, "qualified": 1, "on_time": 1, "late": 0, "active_loans": 0, "principal_out_usd": "0", "next_due_at": null, "past_due": false },
   "raise_progress": { "next_line_usd": "25", "qualified_needed": 2, "days_needed": 7, "blocked_by_late": false, "record_threshold_met": false },
   "defaulted": false,
   "owner_defaulted": false,
-  "as_of_block": 72310455
+  "as_of_block": 141310455
 }
 ```
 
@@ -475,7 +477,7 @@ Expected output on the bond lane:
   "reason": null,
   "line_usd": "5",
   "frozen": false,
-  "bond": { "depositor": "0x…", "amount": "5000000000000000000", "amount_usd": "5", "releasable_after": 1797660240 }
+  "bond": { "depositor": "0x…", "amount": "5000000000000000000", "amount_usd": "5", "releasable_after": 1798092240 }
 }
 ```
 

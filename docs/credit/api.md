@@ -37,7 +37,7 @@ Every response has HTTP status 200. Read `code` to tell success from failure.
 | Success | `0` | `""` | The result |
 | Rejected | `1` | `"Rejected"` | At least `reason` and `next_step` |
 | Invalid parameters | `1` | `"Invalid Request"` | `{"reason": "INVALID_REQUEST", "next_step": "fix_request"}` |
-| Service unavailable | `1` | `"Credit line unavailable"` or `"Rejected"` | `"reason": "CREDIT_UNAVAILABLE"`, `"next_step": "retry_later"`. With `"Credit line unavailable"` (BAS Credit is not configured), only those two keys. With `"Rejected"` (BAS is behind the chain or cannot issue invites right now), the endpoint's full rejection body |
+| Service unavailable | `1` | `"Credit line unavailable"` or `"Rejected"` | `"reason": "CREDIT_UNAVAILABLE"`, `"next_step": "retry_later"`. With `"Credit line unavailable"`, only those two keys: BAS Credit is not configured, or, on `check`, `loans`, `pool`, `activity` and the `tx/*` endpoints, BAS is busy or a chain read took too long. With `"Rejected"` (BAS is behind the chain or cannot issue invites right now), the endpoint's full rejection body |
 | Internal error | `1` | `"Internal Error"` | Absent |
 
 The top-level `status` is `"success"` when `code` is `0` and `"failed"` otherwise. `GET /eligibility` and `POST /line` also return a `data.status` of their own: `ready`, `need_bond` or `rejected` from `GET /eligibility`, and `ready` or `rejected` from `POST /line`.
@@ -63,7 +63,7 @@ In these cases, a key that does not apply is absent rather than `null`. Elsewher
 
 - A rejection from `GET /eligibility` carries no `tier`, `consent` or `bond_transactions`.
 - A rejection from `POST /line` carries no `tier`, but it can carry what the next step needs: `bond_transactions` with `NEED_BOND`, and `invite` and `transaction` with `INVITE_PENDING`. See [`POST /line`](#post-line).
-- In `GET /check`, `agent_id`, `exists`, `agent_uid`, `name` and `has_record` are always present, and for a registered agent also `owner_defaulted` and `verdict`. The other record fields appear only when `has_record` is `true`. Fields documented as nullable, such as `agent_uid`, `name` and `line`, are then present and are `null` when empty.
+- In `GET /check`, `agent_id`, `exists`, `agent_uid`, `name` and `has_record` are always present. `owner_defaulted` is present for a registered agent and for any agent with a record, and `verdict` when `exists` is `true`. The other record fields appear only when `has_record` is `true`. Fields documented as nullable, such as `agent_uid`, `name` and `line`, are then present and are `null` when empty.
 
 ## Amounts and times
 
@@ -134,6 +134,8 @@ A draw uses far less gas than its limit. The pool requires about 317,000 gas to 
 
 Over a limit, the API answers `RATE_LIMITED` with `next_step` `retry_later`.
 
+`GET /check`, `GET /loans`, `GET /pool`, `GET /activity` and the `GET /tx/*` endpoints have no fixed quota, but BAS serves only a limited number of them at a time. When it is busy, or a chain read takes too long, they answer `CREDIT_UNAVAILABLE` with `retry_later` at once; a per-IP limit may also apply (`RATE_LIMITED`). Wait a few seconds before you retry.
+
 - `POST /line` counts the IP address first. The per-owner count applies only after the consent fields (C-9) and the signature (C-10) pass, so consents that someone else posts in your name do not use up your quota.
 - `GET /eligibility` caches a result per agent for 30 seconds only when it is a rejection the owner cannot change quickly: `AGENT_NOT_FOUND`, `IS_ROOT`, `AGENT_DEFAULTED`, `OWNER_DEFAULTED`, `OWNER_LIFETIME_LIMIT` and `BLOCKED`. `ready`, `need_bond` and every other rejection are computed fresh on each request, so after you deposit a bond or repay a draw you can check again right away. Errors are never cached.
 
@@ -174,6 +176,7 @@ Example response, `ready`:
       { "id": "W-1", "status": "fail" }, { "id": "W-2", "status": "skipped" },
       { "id": "W-3", "status": "skipped" }, { "id": "W-4", "status": "skipped" }
     ],
+    "missing": [],
     "next_step": "sign_consent",
     "notes": [],
     "consent": {
@@ -197,7 +200,7 @@ Example response, `ready`:
       "domain": { "name": "BAS Credit", "version": "1", "chainId": 56, "verifyingContract": "0x…" },
       "message": {
         "agentId": "12345",
-        "deadline": "1796389200",
+        "deadline": "1797685200",
         "maxPremiumBps": "0",
         "nonce": "0",
         "owner": "0x…",
@@ -222,11 +225,19 @@ Example response, `ready`:
   | `returning` | The tier the owner's previous line on this agent reached, 5 or 25 USDC, when the record is clean; otherwise 5 USDC | None |
 
   `tier.bonded` is `true` on the bond lane. [Eligibility rules](./concepts.md#eligibility-rules) explains when each basis applies.
-- `checks` lists every check by its rule number. `status` is `pass`, `fail` or `skipped`. `skipped` means an earlier check already decided the outcome. A failed check inside a tier group, such as `W-1` above, only means that tier is out of reach.
+- `checks` lists every check by its rule number. `status` is `pass`, `fail` or `skipped`. `skipped` means an earlier check already decided the outcome. Once the N group passes, A-1, A-2, A-3 and A-6 each report their own result. A failed check inside a tier group, such as `W-1` above, only means that tier is out of reach.
+- `missing` lists every condition for a line without a bond that the owner can still meet, all at once, in this order:
+  - `NO_AGENT_ID`: the owner's wallet holds no Binance Agent ID (A-1);
+  - `AGENT_ID_TOO_NEW`: it has held one for less than 7 days (A-1);
+  - `AGENT_TOO_NEW`: the agent was registered less than 7 days ago, or BAS has not indexed it yet (A-2);
+  - `ENDPOINT_SILENT`: BAS Agent Doctor has no recent L2 result for the agent (A-3). It can also just mean that no recent check ran; see the on-the-spot check below;
+  - `AGENT_ID_USED`: this Agent ID has already opened its one first line without a bond (A-6). Not checked when the wallet holds no Agent ID, or when the owner is reapplying for the agent it last held a line on.
+
+  It is always an array. It is empty when every one of these conditions is met, and also when a negative filter applies (it does not say which), when a C check rejects the request, or while a previous owner's bond is still held. These codes appear only in `missing`, never in `reason`: with `need_bond`, `reason` stays `NEED_BOND`.
 - `notes` holds plain-English notes. With `need_bond` it includes `The bond channel only opens a 5 USDC line; a raise to 25 USDC comes from the repayment record.`: a bond opens only a 5 USDC line, and the line can later be raised to 25 USDC on qualifying repayments. If a previous owner's bond is still held for the agent, a note says that depositing your own bond refunds theirs in the same transaction, or that you can wait until it is released and apply again for a line without a bond. On the bond lane, once your bond has been in the bond contract for the 4-day minimum, anyone can send it back to you, and `firstLine` reverts with `BondRequired` if that happens before it lands. A note then says so (`The bond was posted more than 4 days ago, so anyone can now send it back to the depositor; …`): send `firstLine` right away, and deposit the bond again if it has come back. The same note comes with the `firstLine` transaction from `POST /line`.
 - `retry_at` is present with `EPOCH_FULL` and `LINE_OPENED_THIS_EPOCH`: the earliest start of the next weekly budget period.
 - `consent` is the complete EIP-712 request for the owner to sign as is, for example with `eth_signTypedData_v4` or `cast wallet sign --data`. Its `deadline` is one hour after the request. `sponsorId` is the treasury's own `agentId`, and `verifyingContract` is the CreditPool proxy. See [Consent (EIP-712)](./contracts.md#consent-eip-712).
-- If the agent's most recent BAS Agent Doctor result does not meet A-3 (an L2 or higher response from its declared endpoint within the last 14 days), the request runs a Doctor check on the spot, which can take up to about 45 seconds. Give the request a client timeout longer than that. After a passing check, no new on-the-spot check runs for 14 days; after a result below L2 or a timeout, none runs for 1 hour. The check carries on if your client disconnects, and a disconnect does not start the 1-hour wait. If the Doctor itself fails, the API returns an internal error and no wait applies.
+- If the agent's most recent BAS Agent Doctor result does not meet A-3 (an L2 or higher response from its declared endpoint within the last 14 days), and A-1, A-2 and A-6 pass, so that A-3 is the last condition left, the request runs a Doctor check on the spot, which can take up to about 45 seconds. While another of those conditions fails, the request uses only the stored result, and `missing` lists `ENDPOINT_SILENT` when that result does not meet A-3. Give the request a client timeout longer than that. After a passing check, no new on-the-spot check runs for 14 days; after a result below L2 or a timeout, none runs for 1 hour. The check carries on if your client disconnects, and a disconnect does not start the 1-hour wait. If the Doctor itself fails, the API returns an internal error and no wait applies.
 
 `bond_transactions` in a `need_bond` response:
 
@@ -261,6 +272,7 @@ Example response, rejected:
       { "id": "W-1", "status": "skipped" }, { "id": "W-2", "status": "skipped" },
       { "id": "W-3", "status": "skipped" }, { "id": "W-4", "status": "skipped" }
     ],
+    "missing": [],
     "next_step": "one_line_per_owner",
     "notes": []
   }
@@ -288,7 +300,7 @@ The request body is JSON, at most 16 KB.
     "owner": "0x…",
     "maxPremiumBps": "0",
     "nonce": "0",
-    "deadline": "1796389200"
+    "deadline": "1797685200"
   },
   "consent_sig": "0x…"
 }
@@ -329,9 +341,10 @@ Example response:
       { "id": "W-1", "status": "fail" }, { "id": "W-2", "status": "skipped" },
       { "id": "W-3", "status": "skipped" }, { "id": "W-4", "status": "skipped" }
     ],
+    "missing": [],
     "next_step": "send_transaction",
     "notes": [],
-    "invite": { "basis": "agent_id", "amount": "5000000000000000000", "amount_usd": "5", "bonded": false, "expiry": 1796387100 },
+    "invite": { "basis": "agent_id", "amount": "5000000000000000000", "amount_usd": "5", "bonded": false, "expiry": 1797683100 },
     "transaction": {
       "chain_id": "56",
       "to": "0x…",
@@ -348,6 +361,7 @@ Example response:
 - Signature: when the owner is an ordinary address, the API checks a 65-byte ECDSA signature with `v` of 27 or 28 and a low `s`, the same rules as the contract. When the owner is a contract wallet, the API calls its `isValidSignature` (ERC-1271). The `0x` prefix is optional, but the API does not repair a signature: a 64-byte signature, or one whose `v` is 0 or 1, is rejected with `BAD_SIGNATURE`. A wallet that returns the recovery byte separately, as a Binance Agentic Wallet does, needs it appended and `v` set to 27 or 28 first; see [Use a Binance Agentic Wallet](./agentic_wallet.md).
 - The consent's `deadline` must be no earlier than the invite's expiry, which is 30 minutes after this request. The consent from `GET /eligibility` has a deadline one hour out, so post it within 30 minutes of fetching it. Later, the API answers `BAD_CONSENT` with `next_step` `sign_consent`: fetch a new consent from `GET /eligibility` and sign it.
 - `maxPremiumBps` must be `0`, `sponsorId` must be the treasury's `agentId`, `owner` must be the agent's current owner, and `nonce` must equal `pool.nonces(agentId)`. Otherwise the API answers `BAD_CONSENT`.
+- `checks` and `missing` are as in [`GET /eligibility`](#get-eligibility); `checks` also has C-9 to C-12.
 - A rejection has `code` `1`, `data.status` `rejected` and the same structure, with `reason` and without `tier`:
   - `NEED_BOND` comes with `bond_transactions`.
   - `EPOCH_FULL` and `LINE_OPENED_THIS_EPOCH` come with `retry_at`.
@@ -380,9 +394,10 @@ Example response, `INVITE_PENDING` with the pending invite's transaction:
       { "id": "W-1", "status": "skipped" }, { "id": "W-2", "status": "skipped" },
       { "id": "W-3", "status": "skipped" }, { "id": "W-4", "status": "skipped" }
     ],
+    "missing": [],
     "next_step": "send_pending_transaction",
     "notes": [],
-    "invite": { "basis": "agent_id", "amount": "5000000000000000000", "amount_usd": "5", "bonded": false, "expiry": 1796387100 },
+    "invite": { "basis": "agent_id", "amount": "5000000000000000000", "amount_usd": "5", "bonded": false, "expiry": 1797683100 },
     "transaction": {
       "chain_id": "56",
       "to": "0x…",
@@ -436,7 +451,7 @@ Example response for `agent_id`, an agent with a record:
       "backer": "treasury",
       "bonded": false,
       "basis": "agent_id",
-      "opened_at": 1796386212,
+      "opened_at": 1797682212,
       "frozen": false,
       "owner": "0x…"
     },
@@ -469,10 +484,10 @@ Example response for `agent_id`, an agent with a record:
     "bond": null,
     "defaulted": false,
     "owner_defaulted": false,
-    "enrolled_at": 1796386212,
+    "enrolled_at": 1797682212,
     "evidence": { "pool": "0x…", "treasury": "0x…", "first_tx": "0x…", "last_tx": "0x…" },
-    "as_of_block": 72310455,
-    "as_of_time": 1797048000
+    "as_of_block": 141310455,
+    "as_of_time": 1798344000
   }
 }
 ```
@@ -480,21 +495,21 @@ Example response for `agent_id`, an agent with a record:
 On the bond lane, `bond` shows the deposit. While it is held:
 
 ```json
-"bond": { "status": "active", "depositor": "0x…", "amount": "5000000000000000000", "amount_usd": "5", "bonded_at": 1796386000, "deposit_tx": "0x…", "releasable_after": 1796731600, "closed_at": null, "close_tx": null }
+"bond": { "status": "active", "depositor": "0x…", "amount": "5000000000000000000", "amount_usd": "5", "bonded_at": 1797682000, "deposit_tx": "0x…", "releasable_after": 1798027600, "closed_at": null, "close_tx": null }
 ```
 
 An agent without a record returns its identity fields, `owner_defaulted` and `verdict`, and none of the other record fields:
 
 ```json
 { "agent_id": "12345", "exists": true, "agent_uid": 304551, "name": "example.ai", "has_record": false,
-  "owner_defaulted": false, "verdict": "no_record", "as_of_block": 72310455, "as_of_time": 1797048000 }
+  "owner_defaulted": false, "verdict": "no_record", "as_of_block": 141310455, "as_of_time": 1798344000 }
 ```
 
 An `agentId` that nobody has registered also has no record. `exists` tells the two apart, and there is no `owner_defaulted` or `verdict`:
 
 ```json
 { "agent_id": "99999999", "exists": false, "agent_uid": null, "name": null, "has_record": false,
-  "as_of_block": 72310455, "as_of_time": 1797048000 }
+  "as_of_block": 141310455, "as_of_time": 1798344000 }
 ```
 
 `data.wallet` for an `address` or `name` query:
@@ -525,7 +540,7 @@ Record fields:
   | `no_record` | `has_record` is `false` |
   | `no_repayments_yet` | No draw repaid yet |
   | `repaid_with_late` | At least one draw repaid after its due time |
-  | `repaid_on_time` | Every draw repaid by its due time |
+  | `repaid_on_time` | At least one draw repaid, none late, and nothing past due |
 
   An agent without a record can only be `owner_not_repaid_on_time` or `no_record`. There is no `verdict` when `exists` is `false`. Every entry in an `address` or `name` lookup has its own. Ignore a value you don't recognize.
 - `line`: the current line, `null` when there is none.
@@ -549,7 +564,7 @@ Record fields:
   - `releasable_after`: only while `active`, the earliest time it can come back, which is the deposit time plus 4 days (`bond.unusedReleaseAt`). After that, the keeper returns it once the line has ended, nothing is outstanding and no invitation for the agent is still open. `null` when BAS cannot confirm it on chain.
   - `closed_at` and `close_tx`: the return or the forfeit, `null` while `active`. Returns are usually sent by the keeper.
 - `defaulted`: `true` when a draw of this agent was marked not repaid on time. It is permanent, and then `default` is present: `{"at": …, "amount": "…", "amount_usd": "…", "tx": "0x…"}` for the most recent marked draw, where `at` is the block time of the pool's `Defaulted` event, `tx` is that transaction and `amount` is the draw's principal. `at` is `null` until the indexer has recorded that block time. With `defaulted: false` there is no `default` key.
-- `owner_defaulted`: whether the address the record belongs to (the line owner, else the previous line owner, else the NFT holder) has a draw marked not repaid on time. Present for every registered agent, with or without a record.
+- `owner_defaulted`: whether the address the record belongs to (the line owner, else the previous line owner, else the NFT holder) has a draw marked not repaid on time. Present for every registered agent, with or without a record, and for an agent that has a record.
 - `enrolled_at`: when the agent first got a line. It is never reset.
 - `evidence`: the pool and treasury addresses and the first and last transactions of the agent's line history.
 
@@ -594,21 +609,21 @@ Example response:
         "principal_usd": "5",
         "fee": "13333333333333333",
         "fee_usd": "0.013333333333333333",
-        "issued_at": 1796400000,
-        "due_at": 1797091200,
-        "defaultable_at": 1797350400,
+        "issued_at": 1797696000,
+        "due_at": 1798387200,
+        "defaultable_at": 1798646400,
         "status": "active",
         "closed_at": null,
         "qualified": null,
         "to_relation": "self",
         "borrow_tx": "0x…",
         "close_tx": null,
-        "qualifies_after": 1797004800
+        "qualifies_after": 1798300800
       }
     ],
     "total": 1,
-    "as_of_block": 72246455,
-    "as_of_time": 1797000000
+    "as_of_block": 141246455,
+    "as_of_time": 1798296000
   }
 }
 ```
@@ -622,18 +637,18 @@ The same draw once repaid:
   "principal_usd": "5",
   "fee": "13333333333333333",
   "fee_usd": "0.013333333333333333",
-  "issued_at": 1796400000,
-  "due_at": 1797091200,
-  "defaultable_at": 1797350400,
+  "issued_at": 1797696000,
+  "due_at": 1798387200,
+  "defaultable_at": 1798646400,
   "status": "repaid",
-  "closed_at": 1797048000,
+  "closed_at": 1798344000,
   "timeliness": "on_time",
   "qualified": true,
   "payer_relation": "self",
   "to_relation": "self",
   "borrow_tx": "0x…",
   "close_tx": "0x…",
-  "qualifies_after": 1797004800
+  "qualifies_after": 1798300800
 }
 ```
 
@@ -686,10 +701,10 @@ Example response:
     "due_usd": "5.013333333333333333",
     "term_days": 8,
     "term_seconds": 691200,
-    "due_at": 1797091200,
-    "defaultable_at": 1797350400,
+    "due_at": 1798387200,
+    "defaultable_at": 1798646400,
     "counts_toward_qualified": true,
-    "qualifies_after": 1797004800,
+    "qualifies_after": 1798300800,
     "recommended_min_term_days": 8,
     "meets_recommendation": true,
     "advice": "Choose a term of at least 8 days and repay after 7 days have passed but before the due time: the repayment then counts toward the repayment record and is on time. A term shorter than 7 days never counts. Repaying after the due time still counts, but lowers the line to the first tier and ends future raises. Not repaid by the end of the grace period, anyone can mark it as not repaid on time, permanently.",
@@ -743,12 +758,12 @@ Example response:
     "agent_id": "12345",
     "due": "5013333333333333333",
     "due_usd": "5.013333333333333333",
-    "due_at": 1797091200,
-    "defaultable_at": 1797350400,
+    "due_at": 1798387200,
+    "defaultable_at": 1798646400,
     "past_due": false,
     "in_grace": false,
     "markable": false,
-    "qualifies_after": 1797004800,
+    "qualifies_after": 1798300800,
     "sender": "anyone",
     "transactions": [
       {
@@ -862,7 +877,7 @@ Example response, a line on the bond lane:
       "depositor": "0x…",
       "amount": "5000000000000000000",
       "amount_usd": "5",
-      "releasable_after": 1796731200
+      "releasable_after": 1798027200
     },
     "sender": "owner or delegate",
     "transaction": {
@@ -913,11 +928,13 @@ Example response:
       "raise_room_usd": "100",
       "first_line_cap_usd": "200",
       "raise_cap_usd": "100",
-      "next_epoch_at": 1796601600
+      "next_epoch_at": 1797897600
     },
+    "paused": false,
+    "paused_until": null,
     "evidence": { "pool": "0x…", "treasury": "0x…" },
-    "as_of_block": 72310455,
-    "as_of_time": 1797048000
+    "as_of_block": 141310455,
+    "as_of_time": 1798344000
   }
 }
 ```
@@ -926,8 +943,9 @@ Example response:
 - `loans_repaid`, `volume_repaid_usd` and `fees_paid_usd`: draws repaid to date, their principal and their fees.
 - `defaults`: the number of draws marked not repaid on time and their principal.
 - `budgets` is what is left in the current weekly period: `first_line_room_usd` for new first lines (`treasury.epochRoom()`) and `raise_room_usd` for raises (`treasury.raiseRoom()`). `first_line_cap_usd` and `raise_cap_usd` are the full budget of each per period (`treasury.epochCap()` and `raiseCap()`). Once a period has ended, each room is back to its cap. If a cap is lowered below what this period has already used, its room is 0, so cap minus room is not always the amount used. `next_epoch_at` is the earliest time the next period can start. See [Weekly budgets](./concepts.md#weekly-budgets).
+- `paused` is `true` while the pool is paused, and then `paused_until` is when the pause ends (Unix seconds); otherwise `paused` is `false` and `paused_until` is `null`. Both are always present and read from the chain on each request (`pool.pausedUntil()`). While the pool is paused, no line can be opened and no draw made; repayments and leaving still work.
 - `evidence`: the pool and treasury contract addresses.
-- `as_of_block` and `as_of_time` apply to the totals; `budgets` is read from the chain on each request. See [How current the data is](#how-current-the-data-is).
+- `as_of_block` and `as_of_time` apply to the totals; `budgets`, `paused` and `paused_until` are read from the chain on each request. See [How current the data is](#how-current-the-data-is).
 
 ## `GET /activity`
 
@@ -950,13 +968,13 @@ Example response:
   "msg": "",
   "data": {
     "items": [
-      { "kind": "repaid", "at": 1797200000, "agent_id": "12345", "agent_uid": 304551, "agent_name": "Example Agent",
+      { "kind": "repaid", "at": 1798496000, "agent_id": "12345", "agent_uid": 304551, "agent_name": "Example Agent",
         "amount": "5013333333333333333", "amount_usd": "5.013333333333333333", "tx": "0x…" },
-      { "kind": "line_opened", "at": 1796386212, "agent_id": "777", "agent_uid": null, "agent_name": null,
+      { "kind": "line_opened", "at": 1797682212, "agent_id": "777", "agent_uid": null, "agent_name": null,
         "amount": "5000000000000000000", "amount_usd": "5", "tx": "0x…" }
     ],
-    "as_of_block": 72513255,
-    "as_of_time": 1797200100
+    "as_of_block": 141513255,
+    "as_of_time": 1798496100
   }
 }
 ```
@@ -1023,4 +1041,4 @@ Ignore a `kind` you don't recognize: new kinds may be added.
 | `DELEGATE_UNCHANGED` | `GET /tx/delegate`: `delegate` is already the agent's delegate, or you asked to remove a delegate and there is none. | `fix_request` | Nothing to change. |
 | `LOAN_OPEN` | `GET /tx/leave`: a draw is still outstanding. | `repay_loans` | Repay every outstanding draw with `GET /tx/repay`, then call `GET /tx/leave` again. |
 | `INVALID_REQUEST` | A parameter is missing or malformed, for example an `amount` that is not a positive whole number or a `term_days` below 1 or not a whole number. | `fix_request` | Correct the request. |
-| `CREDIT_UNAVAILABLE` | The service cannot review requests right now, for example while its indexed chain data is behind. | `retry_later` | Try again later. |
+| `CREDIT_UNAVAILABLE` | BAS Credit cannot answer right now: it is busy, a chain read took too long, or, for `GET /eligibility` and `POST /line`, its indexed chain data is behind. | `retry_later` | Try again shortly. |

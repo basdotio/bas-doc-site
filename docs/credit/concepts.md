@@ -235,7 +235,7 @@ The BAS backend runs these rules twice: when you call `eligibility`, and again w
 - The negative filters and the tier checks then decide which line you get. Within each group the checks stop at the first one that fails, but a failure does not reject the application: it moves it to a lower tier or to the bond lane. See [How the tier is chosen](#how-the-tier-is-chosen).
 - C-7 and C-8 run last, with the amount of the line chosen for you.
 
-The response lists each check by its ID with `pass`, `fail` or `skipped`; a check is `skipped` when an earlier result already decided the outcome. It does not return the data behind them. Reason codes are explained in [HTTP API](./api.md#reason-codes).
+The response lists each check by its ID with `pass`, `fail` or `skipped`; a check is `skipped` when an earlier result already decided the outcome. Once the N group passes, A-1, A-2, A-3 and A-6 each report their own result, and `missing` in the response lists every one of them the owner can still meet (see [`GET /eligibility`](./api.md#get-eligibility)). It does not return the data behind them. Reason codes are explained in [HTTP API](./api.md#reason-codes).
 
 ### Common checks
 
@@ -287,7 +287,7 @@ The `agent_id` line (5 USDC, no bond) needs no negative filter to apply and all 
 |---|---|
 | A-1 | The owner holds a Binance Agent ID (the soulbound NFT issued by SPACE ID, `0x60B9262456dE011F7d15a54CdD8c48bAaa8B022F`) and has held it for at least 7 days. |
 | A-2 | The agent has been registered in ERC-8004 for at least 7 days. |
-| A-3 | The latest BAS Agent Doctor report on the agent was produced within the last 14 days and rates it L2 or above. L2 means that at least one endpoint the agent declares responded. If not, the application runs one new check on the spot, which takes up to about 45 seconds. After a passing on-the-spot check, no new check runs for 14 days; after one that rates below L2 or times out, the next one can run after 1 hour. |
+| A-3 | The latest BAS Agent Doctor report on the agent was produced within the last 14 days and rates it L2 or above. L2 means that at least one endpoint the agent declares responded. If not, and A-1, A-2 and A-6 pass, the application runs one new check on the spot, which takes up to about 45 seconds; while one of those fails, it uses only the stored report. After a passing on-the-spot check, no new check runs for 14 days; after one that rates below L2 or times out, the next one can run after 1 hour. |
 | A-6 | The owner's Agent ID has not been used before for a first line without a bond on the `agent_id` or `agent_id_work` basis. Each Agent ID gets this once in its lifetime. |
 
 The IDs A-4 and A-5 are not in use.

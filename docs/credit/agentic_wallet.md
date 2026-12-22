@@ -353,7 +353,7 @@ Tried on BNB Smart Chain mainnet on December 18, 2026, with a real Agentic Walle
 
 - registering an agent from the wallet: the agent NFT is minted to the wallet, and the wallet holds it;
 - signing the consent: `signature` was 64 bytes and `signatureRecovery` was `01`, and the signature `baw_sig` built was accepted;
-- opening a line, a 5 USDC draw with the 1,000,000 gas limit, and its repayment;
+- for an agent the wallet owns, opening a line, a 5 USDC draw with the 1,000,000 gas limit, and its repayment;
 - leaving the line with the 600,000 gas limit;
 - with developer mode on, auto-sign covered the contract calls and the consent signature: nothing had to be approved in the Binance App.
 

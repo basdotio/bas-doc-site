@@ -34,7 +34,7 @@ The agent needs no key and no wallet. Its machine needs Python 3.9 or later and 
   - the chain id is the configured one and `value` is `0`;
   - `to` is the contract that step must go to: USDC for approvals, the pool for `borrow`, `repay`, `setDelegate` and `leave`, the treasury for `firstLine`, the bond contract for `deposit`;
   - each approval names the right spender and the exact amount: the bond amount for a bond, the amount due for a repayment;
-  - the calldata matches the quote: for a draw, the agent, amount, term, recipient and a maximum fee equal to the quoted fee; for a repayment, the draw, the agent and an amount due equal to that draw's principal plus fee; for `setDelegate`, the agent and the delegate asked for, or the zero address for a removal; for `leave`, the agent;
+  - the calldata matches the quote: for a draw, the agent, amount, term, recipient and a maximum fee equal to the quoted fee; for a repayment, the draw, the agent and an amount due equal to that draw's principal plus fee; for `setDelegate`, the agent and the delegate asked for, or the zero address for a removal; for `leave`, the agent; for `deposit`, the agent; for `firstLine`, the agent and a consent equal, field by field, to the one the owner signed, with the invite's amount, lane and expiry read from the calldata and matching what the backend reported;
   - for a leave, the response's `bas_line` agrees with the configured treasury id;
   - the consent is for this agent, on the configured chain and pool, sponsored by the treasury, with no premium;
   - the principal and fee are within the server's caps, and the gas limit is at least the floor the contracts need: 900,000 for a draw, 450,000 for `leave`, 100,000 for `setDelegate`, and 750,000 for a repayment on a frozen line or a marked agent.
@@ -90,7 +90,7 @@ What happens with the seven `AGENT_SCAN_CREDIT_*` variables:
 
 - **None set:** the server starts, its seven query tools work, and the seven credit tools refuse every call.
 - **All seven set and valid:** the credit tools work against that deployment.
-- **Some, or a malformed value:** the server does not start and names the variable. Malformed includes a placeholder such as `0x...`, an address with a wrong EIP-55 checksum (write addresses all in lower case, all in upper case or with a correct checksum), two contracts with the same address, and an amount written as `5.0` or `5e18`.
+- **Some, or a malformed value:** the server does not start and names the variable. Malformed includes an asset other than BSC USDC on chain 56, a placeholder such as `0x...`, an address with a wrong EIP-55 checksum (write addresses all in lower case, all in upper case or with a correct checksum), two contracts with the same address, and an amount written as `5.0` or `5e18`.
 
 Three optional variables set limits that the server applies on its own, whatever the backend returns:
 
@@ -124,7 +124,7 @@ Before other machines can reach the server, set these:
 | `AGENT_SCAN_TRUST_PROXY` | The number of reverse-proxy hops in front of the server. Set it behind a reverse proxy or load balancer, or per-IP rate limiting puts every client in one bucket. |
 | `AGENT_SCAN_RATE_LIMIT` | Requests per minute per IP. 60 if unset. |
 | `AGENT_SCAN_SESSION_TTL_MS` | Idle sessions are closed after this many milliseconds. 30 minutes if unset. |
-| `AGENT_SCAN_TIMEOUT` | Timeout for each request to the backend, in milliseconds. 10,000 if unset. |
+| `AGENT_SCAN_TIMEOUT` | Timeout for each request to the backend, in milliseconds. 10,000 if unset. `credit_eligibility` and `request_line` can take up to about a minute when the backend checks the agent with the Doctor on the spot (see [`GET /eligibility`](./api.md#get-eligibility)); set it to `60000`, or call again after a minute. |
 
 Expose the server to other machines only through an HTTPS reverse proxy.
 
