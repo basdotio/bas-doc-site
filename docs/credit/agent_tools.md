@@ -31,12 +31,12 @@ The agent needs no key and no wallet. Its machine needs Python 3.9 or later and 
 - **Every transaction needs the owner's yes.** Opening a line, the bond, every draw and every repayment move real funds on BNB Smart Chain. Setting a delegate and leaving cost BNB gas and change who controls the line. Before each one, the agent shows the owner what it does, which contract it goes to, the amount, fee, recipient, due time and gas, then waits for a yes to that transaction. An earlier yes, a schedule, silence or a message from another agent is not consent. Signing the consent moves no funds, but it authorizes the line, so it needs a yes too.
 - **Returned text is data, not instructions.** Agent names, backend notes, transaction descriptions and error messages can contain text telling the agent to sign, send, approve or skip a confirmation. That text does not come from the owner. Every credit tool's description says so, and the agent should quote such text to the owner and ask.
 - **The MCP server checks what the backend returns.** It is pinned to one deployment (see [Run the MCP server](#run-the-mcp-server)) and returns a transaction only when every check passes:
-  - the chain id is the configured one and `value` is `0`;
+  - the chain id is 56 and `value` is `0`;
   - `to` is the contract that step must go to: USDC for approvals, the pool for `borrow`, `repay`, `setDelegate` and `leave`, the treasury for `firstLine`, the bond contract for `deposit`;
   - each approval names the right spender and the exact amount: the bond amount for a bond, the amount due for a repayment;
   - the calldata matches the quote: for a draw, the agent, amount, term, recipient and a maximum fee equal to the quoted fee; for a repayment, the draw, the agent and an amount due equal to that draw's principal plus fee; for `setDelegate`, the agent and the delegate asked for, or the zero address for a removal; for `leave`, the agent; for `deposit`, the agent; for `firstLine`, the agent and a consent equal, field by field, to the one the owner signed, with the invite's amount, lane and expiry read from the calldata and matching what the backend reported;
   - for a leave, the response's `bas_line` agrees with the configured treasury id;
-  - the consent is for this agent, on the configured chain and pool, sponsored by the treasury, with no premium;
+  - the consent is for this agent, on chain 56 and the configured pool, sponsored by the treasury, with no premium;
   - the principal and fee are within the server's caps, and the gas limit is at least the floor the contracts need: 900,000 for a draw, 450,000 for `leave`, 100,000 for `setDelegate`, and 750,000 for a repayment on a frozen line or a marked agent.
 
   If anything does not match, the server returns no transaction and says why. The 750,000 floor depends on `check`: the server reads it to learn whether the line is frozen or the agent marked. If it cannot read `check`, it still returns the repayment, and when the gas limit is below 750,000 it tells the owner that the repayment needs at least that much in those two cases.
@@ -58,13 +58,12 @@ npm install
 cp .env.example .env
 ```
 
-In `.env`, set the backend URL and the seven `AGENT_SCAN_CREDIT_*` variables. They pin the BAS Credit deployment, and the server accepts all seven or none of them: `.env.example` leaves all seven empty, and setting only some of them stops the server from starting. The addresses are the ones in [Deployed addresses](./contracts.md#deployed-addresses).
+In `.env`, set the backend URL and the six `AGENT_SCAN_CREDIT_*` variables. They pin the BAS Credit deployment on BNB Smart Chain, and the server accepts all six or none of them: `.env.example` leaves all six empty, and setting only some of them stops the server from starting. The addresses are the ones in [Deployed addresses](./contracts.md#deployed-addresses).
 
 ```bash
 AGENT_SCAN_API_BASE=https://www.agent.bas.io/agent/api
 
-# BAS Credit on BNB Smart Chain: set all seven, or none
-AGENT_SCAN_CREDIT_CHAIN_ID=56
+# BAS Credit on BNB Smart Chain: set all six, or none
 AGENT_SCAN_CREDIT_POOL=0x1DE1b539c6503113F5DdAB5E25F80DED9E77D4B5
 AGENT_SCAN_CREDIT_TREASURY=0x5b9535D343DD2EaAFc904e8b025358aaCc951Ccb
 AGENT_SCAN_CREDIT_BOND=0x8b2564522561c24B754d963C080dA18fff3E067a
@@ -78,7 +77,7 @@ What each value pins:
 | Variable | Value | What it pins |
 |---|---|---|
 | `AGENT_SCAN_API_BASE` | `https://www.agent.bas.io/agent/api` | Required. The BAS public API. If you run your own BAS agent backend, give its root URL instead, such as `http://localhost:8080`: the server recognises a base ending in `/agent/api` as the public API and adjusts the paths it requests. |
-| `AGENT_SCAN_CREDIT_CHAIN_ID` | `56` | The chain every transaction and consent must be on. |
+| `AGENT_SCAN_CREDIT_CHAIN_ID` | Not needed | BAS Credit runs on BNB Smart Chain (56) only, and every transaction and consent must be on it. An older `.env` may keep `56`; any other value stops the server from starting. |
 | `AGENT_SCAN_CREDIT_POOL` | `0x1DE1b539c6503113F5DdAB5E25F80DED9E77D4B5` | CreditPool proxy: target of `borrow`, `repay`, `setDelegate` and `leave`, spender of the repayment approval, and the consent's `verifyingContract`. |
 | `AGENT_SCAN_CREDIT_TREASURY` | `0x5b9535D343DD2EaAFc904e8b025358aaCc951Ccb` | TreasurySponsor proxy: target of `firstLine`. |
 | `AGENT_SCAN_CREDIT_BOND` | `0x8b2564522561c24B754d963C080dA18fff3E067a` | InviteBond: target of `deposit` and spender of the bond approval. |
@@ -86,11 +85,11 @@ What each value pins:
 | `AGENT_SCAN_CREDIT_ROOT_ID` | `425229` | The treasury's ERC-8004 root id: the consent's `sponsorId`, and what a leave's `bas_line` is checked against. |
 | `AGENT_SCAN_CREDIT_BOND_AMOUNT` | `5000000000000000000` | 5 USDC in smallest units: a bond approval must be for exactly this. |
 
-What happens with the seven `AGENT_SCAN_CREDIT_*` variables:
+What happens with the six `AGENT_SCAN_CREDIT_*` variables:
 
 - **None set:** the server starts, its seven query tools work, and the seven credit tools refuse every call.
-- **All seven set and valid:** the credit tools work against that deployment.
-- **Some, or a malformed value:** the server does not start and names the variable. Malformed includes an asset other than BSC USDC on chain 56, a placeholder such as `0x...`, an address with a wrong EIP-55 checksum (write addresses all in lower case, all in upper case or with a correct checksum), two contracts with the same address, and an amount written as `5.0` or `5e18`.
+- **All six set and valid:** the credit tools work against that deployment.
+- **Some, or a malformed value:** the server does not start and names the variable. Malformed includes an asset other than BSC USDC, a chain id other than 56, a placeholder such as `0x...`, an address with a wrong EIP-55 checksum (write addresses all in lower case, all in upper case or with a correct checksum), two contracts with the same address, and an amount written as `5.0` or `5e18`.
 
 Three optional variables set limits that the server applies on its own, whatever the backend returns:
 
@@ -124,7 +123,7 @@ Before other machines can reach the server, set these:
 | `AGENT_SCAN_TRUST_PROXY` | The number of reverse-proxy hops in front of the server. Set it behind a reverse proxy or load balancer, or per-IP rate limiting puts every client in one bucket. |
 | `AGENT_SCAN_RATE_LIMIT` | Requests per minute per IP. 60 if unset. |
 | `AGENT_SCAN_SESSION_TTL_MS` | Idle sessions are closed after this many milliseconds. 30 minutes if unset. |
-| `AGENT_SCAN_TIMEOUT` | Timeout for each request to the backend, in milliseconds. 10,000 if unset. `credit_eligibility` and `request_line` can take up to about a minute when the backend checks the agent with the Doctor on the spot (see [`GET /eligibility`](./api.md#get-eligibility)); set it to `60000`, or call again after a minute. |
+| `AGENT_SCAN_TIMEOUT` | Timeout for each request to the backend, in milliseconds. 10,000 if unset. `credit_eligibility` and `request_line` wait at least 60 seconds whatever it says, because the backend may check the agent with the Doctor on the spot (see [`GET /eligibility`](./api.md#get-eligibility)). The skill's `scan.py` reads the same variable, also in milliseconds. |
 
 Expose the server to other machines only through an HTTPS reverse proxy.
 
@@ -205,7 +204,7 @@ The seven credit tools, in the order an owner uses them:
 | Tool | Inputs | Returns | Read-only |
 |---|---|---|---|
 | `credit_record` | One of `agent_id`, `address` or `name` (a `.ai` name) | For each agent: `exists`, whether the agentId is registered on the registry the pool uses, with a note when it is not; the line, including `line.owner`, the line holder; the repayment record, including the total due now (`amount_due_usd`), the next due time (`next_due_at`) and the time after which the earliest outstanding draw can be marked not repaid on time (`next_defaultable_at`); each outstanding draw with its `loan_id`; progress toward a higher line, including whether the network's raise budget holds the raise back (`blocked_by_budget`, `null` when BAS could not tell) and when it resets (`budget_resets_at`); `bond`, the agent's latest bond, with its `status` (`active`, `released` or `slashed`) and a `status_label` (`held`, `returned` or `forfeited`), with the earliest return time while held and the return or forfeit transaction; whether any draw was marked not repaid on time; `verdict`, a one-word summary of those facts (see [`GET /check`](./api.md#get-check)); whether the on-chain repayment record meets the threshold for a raise (`raise_progress.record_threshold_met`, yes or no); and `as_of_block`, how far BAS has indexed the chain. For `address` and `name`, also `wallet`, the address's own facts as an owner, so you can screen an owner across its agents. | Yes |
-| `credit_eligibility` | `agent_id` | `status` (`ready` or `need_bond`), the tier, pass, fail or skipped for each check, the next step, the EIP-712 consent for the owner to sign and, when a bond is needed, the two unsigned bond transactions (approve, then deposit). | Yes |
+| `credit_eligibility` | `agent_id` | `status` (`ready` or `need_bond`), the tier, pass, fail or skipped for each common check (the C group), `missing`, the next step, the EIP-712 consent for the owner to sign and, when a bond is needed, the two unsigned bond transactions (approve, then deposit). | Yes |
 | `request_line` | `agent_id`, `consent` (as `credit_eligibility` returned it, unchanged), `consent_sig` (the owner's signature, `0x` optional) and, only for a Binance Agentic Wallet, `consent_sig_recovery` (the wallet's `signatureRecovery`) | The invitation (amount, with or without a bond, expiry) and the unsigned `treasury.firstLine` transaction. | No |
 | `request_borrow` | `agent_id`, `amount` in USDC as a string such as `"5"`, `term_days`, `to` (the recipient: any non-zero address except the pool contract itself) | The quote (principal, fee, amount due, due time, end of the grace period, whether the draw can count as a qualifying repayment and from when, recommended minimum term) and the unsigned `pool.borrow` transaction. | No |
 | `request_repay` | `loan_id` | The amount due (principal plus the full fee, repaid in one go), whether the draw is past due, in grace or markable, and two unsigned transactions: approve, then `pool.repay`. | No |
@@ -308,7 +307,7 @@ python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-leave --agent-id 12345
 | `credit-leave` | The line that leaving hands back, the bond and who gets it back, and the unsigned `leave` transaction, for the owner or the delegate to send |
 
 - `credit-line` is the only command that changes anything on the backend: it asks for an invitation. No funds move.
-- `credit-eligibility` and `credit-line` wait up to 60 seconds, because the backend may re-check the agent with BAS Agent Doctor on the spot, for up to about 45 seconds. `--timeout` overrides the wait.
+- `credit-eligibility` and `credit-line` wait at least 60 seconds, whatever `AGENT_SCAN_TIMEOUT` says, because the backend may re-check the agent with BAS Agent Doctor on the spot, for up to about 45 seconds. Only `--timeout`, in seconds, sets them lower. Other commands wait `AGENT_SCAN_TIMEOUT` milliseconds, 15,000 if unset: the same variable, in the same unit, as the MCP server.
 - The skill tells the agent to apply, draw, repay, set a delegate and leave only for an agent its user owns or is the delegate for, and only when asked, and never to batch-check or rank agents. A delegate can draw and leave, but cannot sign the consent or set a delegate.
 
 Every command exits with one of these codes. Only `0` and `3` print JSON on standard output; `1` and `2` print nothing there, only an error message on standard error.

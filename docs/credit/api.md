@@ -143,7 +143,7 @@ The records in `GET /check`, `GET /loans`, `GET /pool` and `GET /activity` come 
 
 ## `GET /eligibility`
 
-Reviews the agent against the [eligibility rules](./concepts.md#eligibility-rules), picks a tier in a fixed order, and returns the result of each check, the next step and the consent to sign. The order: once the N group and A-1 to A-3 pass, an owner reapplying for the same agent gets `returning`, even when it would also pass the W group; on a first application the W group (25 USDC) comes first, then the Agent ID tier (5 USDC). Otherwise the agent gets the bond lane. See [How the tier is chosen](./concepts.md#how-the-tier-is-chosen). The response says only whether each check passed. It returns none of the data behind a check.
+Reviews the agent against the [eligibility rules](./concepts.md#eligibility-rules), picks a tier in a fixed order, and returns the result of each common check, what is missing for a line without a bond, the next step and the consent to sign. The order: once the N group and A-1 to A-3 pass, an owner reapplying for the same agent gets `returning`, even when it would also pass the W group; on a first application the W group (25 USDC) comes first, then the Agent ID tier (5 USDC). Otherwise the agent gets the bond lane. See [How the tier is chosen](./concepts.md#how-the-tier-is-chosen). The response says only whether each check passed. It returns none of the data behind a check.
 
 | Parameter | Required | Description |
 |---|---|---|
@@ -168,13 +168,7 @@ Example response, `ready`:
     "checks": [
       { "id": "C-1", "status": "pass" }, { "id": "C-2", "status": "pass" }, { "id": "C-3", "status": "pass" },
       { "id": "C-4", "status": "pass" }, { "id": "C-5", "status": "pass" }, { "id": "C-6", "status": "pass" },
-      { "id": "C-7", "status": "pass" }, { "id": "C-8", "status": "pass" }, { "id": "C-13", "status": "pass" }, { "id": "C-14", "status": "pass" },
-      { "id": "N-1", "status": "pass" }, { "id": "N-2", "status": "pass" }, { "id": "N-3", "status": "pass" },
-      { "id": "N-4", "status": "pass" }, { "id": "N-5", "status": "pass" },
-      { "id": "A-1", "status": "pass" }, { "id": "A-2", "status": "pass" }, { "id": "A-3", "status": "pass" },
-      { "id": "A-6", "status": "pass" },
-      { "id": "W-1", "status": "fail" }, { "id": "W-2", "status": "skipped" },
-      { "id": "W-3", "status": "skipped" }, { "id": "W-4", "status": "skipped" }
+      { "id": "C-7", "status": "pass" }, { "id": "C-8", "status": "pass" }, { "id": "C-13", "status": "pass" }, { "id": "C-14", "status": "pass" }
     ],
     "missing": [],
     "next_step": "sign_consent",
@@ -225,7 +219,7 @@ Example response, `ready`:
   | `returning` | The tier the owner's previous line on this agent reached, 5 or 25 USDC, when the record is clean; otherwise 5 USDC | None |
 
   `tier.bonded` is `true` on the bond lane. [Eligibility rules](./concepts.md#eligibility-rules) explains when each basis applies.
-- `checks` lists every check by its rule number. `status` is `pass`, `fail` or `skipped`. `skipped` means an earlier check already decided the outcome. Once the N group passes, A-1, A-2, A-3 and A-6 each report their own result. A failed check inside a tier group, such as `W-1` above, only means that tier is out of reach.
+- `checks` lists the common checks (the C group) by rule number, with `pass`, `fail` or `skipped`. `skipped` means an earlier check already decided the outcome. With `EPOCH_FULL`, C-8 is `fail`. The N, A and W checks are not listed: for a line without a bond, read `missing` below; a negative filter is not spelled out.
 - `missing` lists every condition for a line without a bond that the owner can still meet, all at once, in this order:
   - `NO_AGENT_ID`: the owner's wallet holds no Binance Agent ID (A-1);
   - `AGENT_ID_TOO_NEW`: it has held one for less than 7 days (A-1);
@@ -264,13 +258,7 @@ Example response, rejected:
     "checks": [
       { "id": "C-1", "status": "pass" }, { "id": "C-2", "status": "pass" }, { "id": "C-3", "status": "pass" },
       { "id": "C-4", "status": "fail" }, { "id": "C-5", "status": "skipped" }, { "id": "C-6", "status": "skipped" },
-      { "id": "C-7", "status": "skipped" }, { "id": "C-8", "status": "skipped" }, { "id": "C-13", "status": "skipped" }, { "id": "C-14", "status": "skipped" },
-      { "id": "N-1", "status": "skipped" }, { "id": "N-2", "status": "skipped" }, { "id": "N-3", "status": "skipped" },
-      { "id": "N-4", "status": "skipped" }, { "id": "N-5", "status": "skipped" },
-      { "id": "A-1", "status": "skipped" }, { "id": "A-2", "status": "skipped" }, { "id": "A-3", "status": "skipped" },
-      { "id": "A-6", "status": "skipped" },
-      { "id": "W-1", "status": "skipped" }, { "id": "W-2", "status": "skipped" },
-      { "id": "W-3", "status": "skipped" }, { "id": "W-4", "status": "skipped" }
+      { "id": "C-7", "status": "skipped" }, { "id": "C-8", "status": "skipped" }, { "id": "C-13", "status": "skipped" }, { "id": "C-14", "status": "skipped" }
     ],
     "missing": [],
     "next_step": "one_line_per_owner",
@@ -333,13 +321,7 @@ Example response:
       { "id": "C-4", "status": "pass" }, { "id": "C-5", "status": "pass" }, { "id": "C-6", "status": "pass" },
       { "id": "C-7", "status": "pass" }, { "id": "C-8", "status": "pass" },
       { "id": "C-9", "status": "pass" }, { "id": "C-10", "status": "pass" }, { "id": "C-11", "status": "pass" },
-      { "id": "C-12", "status": "pass" }, { "id": "C-13", "status": "pass" }, { "id": "C-14", "status": "pass" },
-      { "id": "N-1", "status": "pass" }, { "id": "N-2", "status": "pass" }, { "id": "N-3", "status": "pass" },
-      { "id": "N-4", "status": "pass" }, { "id": "N-5", "status": "pass" },
-      { "id": "A-1", "status": "pass" }, { "id": "A-2", "status": "pass" }, { "id": "A-3", "status": "pass" },
-      { "id": "A-6", "status": "pass" },
-      { "id": "W-1", "status": "fail" }, { "id": "W-2", "status": "skipped" },
-      { "id": "W-3", "status": "skipped" }, { "id": "W-4", "status": "skipped" }
+      { "id": "C-12", "status": "pass" }, { "id": "C-13", "status": "pass" }, { "id": "C-14", "status": "pass" }
     ],
     "missing": [],
     "next_step": "send_transaction",
@@ -386,13 +368,7 @@ Example response, `INVITE_PENDING` with the pending invite's transaction:
       { "id": "C-4", "status": "pass" }, { "id": "C-5", "status": "pass" }, { "id": "C-6", "status": "pass" },
       { "id": "C-7", "status": "skipped" }, { "id": "C-8", "status": "skipped" },
       { "id": "C-9", "status": "pass" }, { "id": "C-10", "status": "pass" }, { "id": "C-11", "status": "fail" },
-      { "id": "C-12", "status": "pass" }, { "id": "C-13", "status": "pass" }, { "id": "C-14", "status": "pass" },
-      { "id": "N-1", "status": "skipped" }, { "id": "N-2", "status": "skipped" }, { "id": "N-3", "status": "skipped" },
-      { "id": "N-4", "status": "skipped" }, { "id": "N-5", "status": "skipped" },
-      { "id": "A-1", "status": "skipped" }, { "id": "A-2", "status": "skipped" }, { "id": "A-3", "status": "skipped" },
-      { "id": "A-6", "status": "skipped" },
-      { "id": "W-1", "status": "skipped" }, { "id": "W-2", "status": "skipped" },
-      { "id": "W-3", "status": "skipped" }, { "id": "W-4", "status": "skipped" }
+      { "id": "C-12", "status": "pass" }, { "id": "C-13", "status": "pass" }, { "id": "C-14", "status": "pass" }
     ],
     "missing": [],
     "next_step": "send_pending_transaction",

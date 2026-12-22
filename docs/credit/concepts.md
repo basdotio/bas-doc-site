@@ -235,7 +235,7 @@ The BAS backend runs these rules twice: when you call `eligibility`, and again w
 - The negative filters and the tier checks then decide which line you get. Within each group the checks stop at the first one that fails, but a failure does not reject the application: it moves it to a lower tier or to the bond lane. See [How the tier is chosen](#how-the-tier-is-chosen).
 - C-7 and C-8 run last, with the amount of the line chosen for you.
 
-The response lists each check by its ID with `pass`, `fail` or `skipped`; a check is `skipped` when an earlier result already decided the outcome. Once the N group passes, A-1, A-2, A-3 and A-6 each report their own result, and `missing` in the response lists every one of them the owner can still meet (see [`GET /eligibility`](./api.md#get-eligibility)). It does not return the data behind them. Reason codes are explained in [HTTP API](./api.md#reason-codes).
+The response lists the common checks (C-1 to C-8, C-13 and C-14; `POST /line` adds C-9 to C-12) by ID with `pass`, `fail` or `skipped`; a check is `skipped` when an earlier result already decided the outcome. The N, A and W checks are not listed. For a line without a bond, `missing` names every A condition the owner can still meet (see [`GET /eligibility`](./api.md#get-eligibility)); a negative filter is not spelled out. The response does not return the data behind any check. Reason codes are explained in [HTTP API](./api.md#reason-codes).
 
 ### Common checks
 
