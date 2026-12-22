@@ -360,7 +360,7 @@ Tried on BNB Smart Chain mainnet on December 18, 2026, with a real Agentic Walle
 Not tried yet:
 
 - sending an agent NFT out of an Agentic Wallet;
-- a bond deposit and a delegate, from an Agentic Wallet;
+- setting a delegate from an Agentic Wallet;
 - whether contract calls count against developer mode's daily limit, `devMode.dailyLimit` in `baw wallet settings`.
 
 Because auto-sign doesn't ask in the App, the owner's yes before each `execute` is the only check. Preview every credit action, read it, then execute it.

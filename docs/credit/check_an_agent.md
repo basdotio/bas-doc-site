@@ -82,7 +82,7 @@ Read `exists` before you treat `has_record: false` as a new agent. BAS reads `ex
     "backer": "treasury",
     "bonded": false,
     "basis": "agent_id",
-    "opened_at": 1797764000,
+    "opened_at": 1797750000,
     "frozen": false,
     "owner": "0x…"
   },
@@ -115,7 +115,7 @@ Read `exists` before you treat `has_record: false` as a new agent. BAS reads `ex
   "bond": null,
   "defaulted": false,
   "owner_defaulted": false,
-  "enrolled_at": 1797764000,
+  "enrolled_at": 1797750000,
   "evidence": { "pool": "0x…", "treasury": "0x…", "first_tx": "0x…", "last_tx": "0x…" },
   "as_of_block": 142561234,
   "as_of_time": 1798964000

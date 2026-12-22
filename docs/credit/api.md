@@ -326,7 +326,7 @@ Example response:
     "missing": [],
     "next_step": "send_transaction",
     "notes": [],
-    "invite": { "basis": "agent_id", "amount": "5000000000000000000", "amount_usd": "5", "bonded": false, "expiry": 1797683100 },
+    "invite": { "basis": "agent_id", "amount": "5000000000000000000", "amount_usd": "5", "bonded": false, "expiry": 1797683700 },
     "transaction": {
       "chain_id": "56",
       "to": "0x…",
@@ -373,7 +373,7 @@ Example response, `INVITE_PENDING` with the pending invite's transaction:
     "missing": [],
     "next_step": "send_pending_transaction",
     "notes": [],
-    "invite": { "basis": "agent_id", "amount": "5000000000000000000", "amount_usd": "5", "bonded": false, "expiry": 1797683100 },
+    "invite": { "basis": "agent_id", "amount": "5000000000000000000", "amount_usd": "5", "bonded": false, "expiry": 1797683700 },
     "transaction": {
       "chain_id": "56",
       "to": "0x…",

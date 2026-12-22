@@ -237,7 +237,7 @@ Expected output:
   "code": 0,
   "status": "ready",
   "reason": null,
-  "invite": { "basis": "agent_id", "amount": "5000000000000000000", "amount_usd": "5", "bonded": false, "expiry": 1797747600 }
+  "invite": { "basis": "agent_id", "amount": "5000000000000000000", "amount_usd": "5", "bonded": false, "expiry": 1797748500 }
 }
 ```
 
