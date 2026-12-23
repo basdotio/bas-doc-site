@@ -21,6 +21,7 @@ All paths below are relative to the base URL `https://www.agent.bas.io/agent/api
 7. `GET /tx/repay` returns the amount due and the two repayment transactions.
 8. Optional: `GET /tx/delegate` returns the transaction that sets or removes the agent's delegate.
 9. Optional: `GET /tx/leave` returns the transaction that ends the line once nothing is outstanding.
+10. Optional: `GET /tx/release` returns the transaction that sends a bond back to whoever deposited it, once it can come back. The keeper sends it anyway; this saves waiting.
 
 `GET /check`, `GET /pool` and `GET /activity` are read-only.
 
@@ -122,6 +123,7 @@ You pay only for the gas a transaction uses, so the suggested limits are generou
 | `bond.deposit` | `GET /eligibility` (`need_bond`) or `POST /line` (`NEED_BOND`), `bond_transactions[1]` | 350,000 |
 | `pool.setDelegate` | `GET /tx/delegate`, `transaction` | 150,000 |
 | `pool.leave` | `GET /tx/leave`, `transaction` | 600,000 |
+| `bond.release` | `GET /tx/release`, `transaction` | 300,000 |
 
 A draw uses far less gas than its limit. The pool requires about 317,000 gas to be left (`HOOK_GAS × 64/63 + HOOK_OVERHEAD`; see [CreditPool constants](./contracts.md#parameters)) before it asks the treasury whether the draw may go ahead, and again before it notifies the treasury afterwards. With a limit below about 869,000 the draw reverts with `HookStarved`. A repayment on a frozen line, which hands the repaid part of the line back, or the repayment that settles the last outstanding draw of a marked agent, also notifies the treasury, which is why it gets 800,000. Leaving notifies the sponsor in the same way: with a limit below about 412,000, `leave` reverts with `HookStarved`.
 
@@ -875,6 +877,47 @@ Example response, a line on the bond lane:
 - `bas_line` is `true` when the BAS treasury is the sponsor. `false` means another sponsor backs the line. The bond contract takes a bond only for an agent with a treasury line or no line, so such an agent has to leave that line before it can deposit a bond here.
 - `bond` is `null` when no bond is held for the agent. A bond goes back to `depositor`, the address that deposited it, which is not necessarily the current owner. `releasable_after` is the deposit time plus 4 days. Once the agent has left and that time has passed, the BAS keeper sends `bond.release` to return it. Anyone can send `bond.release` too; see [InviteBond](./contracts.md#invitebond).
 
+## `GET /tx/release`
+
+Returns the `bond.release(agentId)` transaction, which sends the agent's bond back to `depositor`, the address that deposited it. Anyone can send it. The BAS keeper sends the same call on its own once the bond can come back; this endpoint saves waiting for it.
+
+| Parameter | Required | Description |
+|---|---|---|
+| `agent_id` | Yes | The agent's `agentId`. |
+
+```bash
+curl -s "$API/tx/release?agent_id=$AGENT_ID" > release.json
+jq '{code, reason: .data.reason} + (.data | {depositor, amount_usd, sender})' release.json
+```
+
+Example response:
+
+```json
+{
+  "code": 0,
+  "status": "success",
+  "msg": "",
+  "data": {
+    "agent_id": "12345",
+    "depositor": "0x…",
+    "amount": "5000000000000000000",
+    "amount_usd": "5",
+    "sender": "anyone",
+    "transaction": {
+      "chain_id": "56",
+      "to": "0x…",
+      "data": "0x…",
+      "value": "0",
+      "gas": 300000,
+      "description": "Send the bond back to the wallet that posted it (anyone may send)"
+    }
+  }
+}
+```
+
+- The API reads the bond contract first. With no bond held for the agent, it answers `BOND_MISSING` with `next_step` `check_eligibility_again`. While the bond cannot come back yet (`bond.releasable` is `false`: the line has not ended, a draw is outstanding, or 4 days have not passed since the deposit), it answers `BOND_HELD` with `retry_later`. `GET /check` gives the earliest time in `bond.releasable_after`.
+- `transaction` goes to the InviteBond contract. Whoever sends it pays the gas, and the bond goes to `depositor` either way.
+
 ## `GET /pool`
 
 Returns totals for the whole pool and the room left in this week's budgets. It takes no parameters.
@@ -980,7 +1023,7 @@ Ignore a `kind` you don't recognize: new kinds may be added.
 
 ## Reason codes
 
-`data.reason` takes one of these 34 values. Rule numbers such as C-4 refer to [Eligibility rules](./concepts.md#eligibility-rules).
+`data.reason` takes one of these 35 values. Rule numbers such as C-4 refer to [Eligibility rules](./concepts.md#eligibility-rules).
 
 | `reason` | Meaning | `next_step` | What to do |
 |---|---|---|---|
@@ -1006,7 +1049,8 @@ Ignore a `kind` you don't recognize: new kinds may be added.
 | `NO_LINE` | The agent has no line from the treasury, or, with `GET /tx/leave`, no line from any sponsor. | `check_eligibility_again` | Apply for a line first. There is no line to leave. |
 | `OWNER_CHANGED` | The agent NFT changed hands. The line belongs to the owner who opened it. | `check_eligibility_again` | The new owner cannot draw on the old line. Once BAS closes it, apply for a line of your own with your Agent ID or a bond. |
 | `LINE_FROZEN` | The line is frozen. | `not_available` | No new draws. Outstanding draws can still be repaid. |
-| `BOND_MISSING` | The line is on the bond lane but the owner's own bond is not in place, or a line without a bond has another wallet's bond on the agent. | `deposit_bond` | Deposit your own bond with `bond.deposit(agentId)` after approving 5 USDC. It refunds any previous owner's bond in the same transaction. |
+| `BOND_MISSING` | The line is on the bond lane but the owner's own bond is not in place, or a line without a bond has another wallet's bond on the agent. With `GET /tx/release`: no bond is held for the agent. | `deposit_bond`; `check_eligibility_again` from `GET /tx/release` | Deposit your own bond with `bond.deposit(agentId)` after approving 5 USDC. It refunds any previous owner's bond in the same transaction. From `GET /tx/release`, there is no bond to send back. |
+| `BOND_HELD` | `GET /tx/release` only: the bond cannot come back yet. The line has not ended, a draw is outstanding, or 4 days have not passed since the deposit. | `retry_later` | Try again after `bond.releasable_after` from `GET /check`, or let the keeper send it back. |
 | `LOAN_SIZE_OUT_OF_RANGE` | `amount` is a valid whole number outside 5 to 25 USDC. | `fix_request` | Change the amount. |
 | `TERM_OUT_OF_RANGE` | `term_days` is a whole number from 31 to 3650. | `fix_request` | Change the term to 1 to 30 days. |
 | `INSUFFICIENT_CAPACITY` | `amount` is more than the line has available. | `fix_request` | Lower the amount, or repay an outstanding draw first. |

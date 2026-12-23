@@ -502,7 +502,7 @@ cast call "$BOND" "releasable(uint256)(bool)" "$AGENT_ID" --rpc-url "$RPC"   # t
 cast send "$BOND" "release(uint256)" "$AGENT_ID" --account "$ACCOUNT" --rpc-url "$RPC"   # or wait for the keeper
 ```
 
-`releasable` prints `false` while the line is open, a draw is outstanding or the 4 days have not passed. The bond cannot be taken back while the line is open. It also prints `false` once the bond is back, and `release` then reverts with `NoBond`.
+`releasable` prints `false` while the line is open, a draw is outstanding or the 4 days have not passed. The bond cannot be taken back while the line is open. It also prints `false` once the bond is back, and `release` then reverts with `NoBond`. The API can also build the `release` transaction: [`GET /tx/release`](./api.md#get-txrelease) returns it once the bond can come back, and `BOND_HELD` before that.
 
 The record shows where the bond is, whoever sent the return:
 

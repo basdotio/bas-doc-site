@@ -329,14 +329,15 @@ The fields are explained in [step 8 of the quick start](./quick_start.md#8-leave
 
 The leave's `gas` is 600,000, so the preview runs with `--gasLimit 600000`. Leaving notifies the treasury, and the pool keeps about 317,000 gas in reserve before it does, so the leave needs a limit of at least about 412,000. A wallet's own estimate may fall short, and then the leave reverts with `HookStarved`. If the limit is too low, the preview fails with `351805` and nothing goes on chain. Our leave from an Agentic Wallet used about 72,000.
 
-If the line had a bond, the BAS keeper returns it to `bond.depositor`, the address that deposited it, once the line has ended, nothing is outstanding and `releasable_after` has passed, 4 days after the deposit. Anyone can also call `release`, and the bond still goes to `bond.depositor`. To call it from the Agentic Wallet, preview it with `baw`. The API returns no transaction for it, so the command builds the call data for `release(agentId)` itself and leaves out `--gasLimit`: `release` does not call the treasury, so the wallet's own estimate is enough.
+If the line had a bond, the BAS keeper returns it to `bond.depositor`, the address that deposited it, once the line has ended, nothing is outstanding and `releasable_after` has passed, 4 days after the deposit. Anyone can also send it back sooner, and the bond still goes to `bond.depositor`. [`GET /tx/release`](./api.md#get-txrelease) returns the `bond.release` transaction once the bond can come back, and `BOND_HELD` before that. Preview it from the Agentic Wallet like the other steps:
 
 ```bash
-baw contract-call preview --binanceChainId "$CHAIN_ID" --from "$WALLET" \
-  --to "$BOND" --value 0 --inputData "0x37bdc99b$(printf '%064x' "$AGENT_ID")" --json   # bond.release(agentId)
+curl -s "$API/tx/release?agent_id=$AGENT_ID" > release.json
+jq '{code, reason: .data.reason} + (.data | {depositor, amount_usd})' release.json
+baw_preview "$(jq -c '.data.transaction' release.json)" "$BOND"   # bond.release
 ```
 
-Check that the preview calls the bond contract, then execute it with the owner's yes. Until the bond can be released, the preview fails with `351805` and nothing goes on chain.
+Check that `depositor` is the address that deposited the bond, then execute it with the owner's yes.
 
 ## Error codes
 
