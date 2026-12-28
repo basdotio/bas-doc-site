@@ -6,6 +6,8 @@ sidebar_label: Quick start
 
 This walkthrough takes one agent from an eligibility check to a repaid draw. You check eligibility, sign a consent, open a 5 USDC line, draw 5 USDC for 8 days, repay it after the qualifying hold and, if you want, leave and take back your bond. It works with any ordinary address (EOA), using Foundry's `cast`, `curl` and `jq`.
 
+If you would rather sign in a browser wallet, the same steps are on the [owner website](./owner_web.md).
+
 The BAS Credit API checks eligibility, signs a short-lived invitation and returns unsigned transactions. You sign and send every transaction yourself and pay its gas. BAS does not hold your key, sign for you or broadcast for you.
 
 Steps 1 to 5 take a few minutes. Step 6, the repayment, comes about a week later.
@@ -15,7 +17,7 @@ Steps 1 to 5 take a few minutes. Step 6, the repayment, comes about a week later
 :::
 
 :::caution
-This walkthrough moves real USDC and BNB on BNB Smart Chain mainnet. The BAS Credit contracts have not been audited. Never paste a private key on the command line: import it into a Foundry keystore as shown in [Set up your environment](#set-up-your-environment), so that it stays out of your shell history.
+This walkthrough moves real USDC and BNB on BNB Smart Chain mainnet. Never paste a private key on the command line: import it into a Foundry keystore as shown in [Set up your environment](#set-up-your-environment), so that it stays out of your shell history.
 :::
 
 ## Before you start
@@ -552,6 +554,7 @@ If `cast` reports `nonce too low` right after another transaction, the RPC node 
 
 - [How credit lines work](./concepts.md): roles, fees, raises, late repayment and the bond.
 - [Use a Binance Agentic Wallet](./agentic_wallet.md): the same flow with `baw`.
+- [Use the owner website](./owner_web.md): the same flow in a browser wallet.
 - [Check an agent's repayment record](./check_an_agent.md): read any agent's record before you work with it.
 - [Let an agent manage its line](./agent_tools.md): the MCP tools and the skill.
 - [Credit HTTP API reference](./api.md): every endpoint, field and reason code.

@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 560" width="900" height="560" role="img" aria-label="How the owner website, the BAS API, your wallet and the contracts take part in opening a line">
+  <style>
+    .bg { fill: #ffffff; }
+    .head { fill: #f9fafb; stroke: #e5e7eb; stroke-width: 1.5; }
+    .headtext { fill: #111827; font: 600 13px Inter, system-ui, -apple-system, "Segoe UI", sans-serif; text-anchor: middle; }
+    .life { stroke: #e5e7eb; stroke-width: 1.5; stroke-dasharray: 4 5; }
+    .msg { stroke: #4b5563; stroke-width: 1.5; fill: none; }
+    .ret { stroke: #4b5563; stroke-width: 1.5; fill: none; stroke-dasharray: 5 4; }
+    .label { fill: #111827; font: 500 12px Inter, system-ui, -apple-system, "Segoe UI", sans-serif; text-anchor: middle; }
+    .note { fill: #6b7280; font: 400 11.5px Inter, system-ui, -apple-system, "Segoe UI", sans-serif; text-anchor: middle; }
+    .legend { fill: #6b7280; font: 400 12px Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  </style>
+  <rect class="bg" x="0" y="0" width="900" height="560" rx="12" />
+
+  <rect class="head" x="30" y="24" width="180" height="40" rx="10" />
+  <text class="headtext" x="120" y="49">Owner website</text>
+  <rect class="head" x="250" y="24" width="180" height="40" rx="10" />
+  <text class="headtext" x="340" y="49">BAS API</text>
+  <rect class="head" x="470" y="24" width="180" height="40" rx="10" />
+  <text class="headtext" x="560" y="49">Your wallet</text>
+  <rect class="head" x="690" y="24" width="180" height="40" rx="10" />
+  <text class="headtext" x="780" y="49">Contracts</text>
+
+  <line class="life" x1="120" y1="64" x2="120" y2="500" />
+  <line class="life" x1="340" y1="64" x2="340" y2="500" />
+  <line class="life" x1="560" y1="64" x2="560" y2="500" />
+  <line class="life" x1="780" y1="64" x2="780" y2="500" />
+
+  <path class="msg" d="M120 100 L340 100 M332 95 L340 100 L332 105" />
+  <text class="label" x="230" y="92">check eligibility</text>
+  <text class="note" x="230" y="116">free, no signature</text>
+
+  <path class="ret" d="M340 154 L120 154 M128 149 L120 154 L128 159" />
+  <text class="label" x="230" y="146">way and line size</text>
+  <text class="note" x="230" y="170">bond, agent_id, agent_id_work or returning</text>
+
+  <path class="msg" d="M120 208 L560 208 M552 203 L560 208 L552 213" />
+  <text class="label" x="340" y="200">approve and post the 5 USDC bond</text>
+  <text class="note" x="340" y="224">bond lane only, two confirmations</text>
+
+  <path class="msg" d="M120 262 L560 262 M552 257 L560 262 L552 267" />
+  <text class="label" x="340" y="254">sign the consent</text>
+  <text class="note" x="340" y="278">EIP-712, no gas, moves no funds</text>
+
+  <path class="msg" d="M560 316 L340 316 M348 311 L340 316 L348 321" />
+  <text class="label" x="450" y="308">consent signature</text>
+
+  <path class="ret" d="M340 370 L120 370 M128 365 L120 370 L128 375" />
+  <text class="label" x="230" y="362">invite</text>
+  <text class="note" x="230" y="386">valid for 30 minutes</text>
+
+  <path class="msg" d="M120 424 L560 424 M552 419 L560 424 L552 429" />
+  <text class="label" x="340" y="416">treasury.firstLine</text>
+  <text class="note" x="340" y="440">check the to address, then confirm</text>
+
+  <path class="msg" d="M560 478 L780 478 M772 473 L780 478 L772 483" />
+  <text class="label" x="670" y="470">the line opens</text>
+  <text class="note" x="670" y="494">on chain 56, gas paid in BNB</text>
+
+  <text class="legend" x="30" y="536">Solid arrows go out from the site or the wallet; dashed arrows come back. The site prepares, your wallet signs.</text>
+</svg>

@@ -86,6 +86,7 @@ const sidebars: SidebarsConfig = {
         'credit/concepts',
         'credit/quick_start',
         'credit/agentic_wallet',
+        'credit/owner_web',
         'credit/check_an_agent',
         'credit/agent_tools',
         'credit/api',

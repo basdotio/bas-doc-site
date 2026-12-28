@@ -15,9 +15,10 @@ Both call the same BAS backend as the [HTTP API](./api.md), and neither needs th
 
 The agent prepares each step and the owner signs it. Before the agent starts, check that the owner has:
 
-- **A way to sign the consent and send transactions.** Opening a line takes one EIP-712 signature (`eth_signTypedData_v4`), and every step after that is a transaction the owner sends. These docs cover two ways:
+- **A way to sign the consent and send transactions.** Opening a line takes one EIP-712 signature (`eth_signTypedData_v4`), and every step after that is a transaction the owner sends. These docs cover three ways:
   - Foundry's `cast`, with the owner's key in a Foundry keystore on the owner's own machine. It works with any ordinary address (EOA). [Open your first credit line](./quick_start.md) shows each command.
   - A Binance Agentic Wallet, through its `baw` command line, which needs no Foundry. See [Use a Binance Agentic Wallet](./agentic_wallet.md).
+  - The owner website, where the owner's browser wallet signs the consent and sends each transaction the agent prepares. See [Use the owner website](./owner_web.md).
 
   With any other wallet, the owner needs one that can sign EIP-712 typed data and send a contract call with the calldata the agent prepares.
 - **An agent the owner owns** in the ERC-8004 Identity Registry on BNB Smart Chain, `0x8004A169FB4a3325136EB29fA0ceB6D2e539a432`.

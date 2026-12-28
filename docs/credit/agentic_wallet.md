@@ -11,7 +11,7 @@ An Agentic Wallet is the natural owner for the bond-free Agent ID lanes, because
 Every action follows the same pattern: run `preview`, read what it shows, and run `execute` only after the owner says yes. This applies when an agent drives `baw` for you too: it shows you each preview and waits for your yes before it runs `execute`.
 
 :::caution
-Every step below moves real USDC and BNB on BNB Smart Chain mainnet, and the BAS Credit contracts have not been audited. Developer mode lets `baw` sign for the wallet, so keep only a small balance in the Agentic Wallet while it is on, and turn it off when you are done.
+Every step below moves real USDC and BNB on BNB Smart Chain mainnet. Developer mode lets `baw` sign for the wallet, so keep only a small balance in the Agentic Wallet while it is on, and turn it off when you are done.
 :::
 
 ## Before you start

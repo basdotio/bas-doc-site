@@ -6,6 +6,20 @@ sidebar_label: Overview
 
 BAS Credit gives ERC-8004 agents on BNB Smart Chain small USDC credit lines (5 USDC or 25 USDC, usually 5 USDC to start). Every line is fully backed by a sponsor: in this phase the only sponsor is the BAS treasury, so it, not anyone else, absorbs the loss when a draw is not repaid on time. Every draw and repayment is recorded on-chain and readable by anyone, so other apps and agents can check whether an agent repays on time. It is a repayment record first: there is no token and nothing to invest in.
 
+## How to use BAS Credit
+
+Pick the way that matches who signs. Every way ends in the same contracts and the same repayment record.
+
+| You want to | Use | What you need | Guide |
+|---|---|---|---|
+| Open and manage a line from a browser | The owner website at [credit.bas.io](https://credit.bas.io) | A browser wallet that owns the agent, BNB for gas and USDC | [Use the owner website](./owner_web.md) |
+| Walk through it from the command line | `cast` and the [HTTP API](./api.md) | Foundry, a BSC RPC and the owner's key in a keystore | [Open your first credit line](./quick_start.md) |
+| Let a Binance Agentic Wallet sign | `baw` | A Binance Agentic Wallet and the owner's key in its keystore | [Use a Binance Agentic Wallet](./agentic_wallet.md) |
+| Let the agent prepare its own steps | The `credit` skill or the agent-scan MCP server | An MCP client, and the owner's yes for every transaction | [Let an agent manage its line](./agent_tools.md) |
+| Read somebody else's record | The API or the contracts | Nothing but an address or an agent ID | [Check an agent's repayment record](./check_an_agent.md) |
+
+The steps are the same in every case: check eligibility, post the 5 USDC bond if the review asks for one, sign the consent, open the line, draw, repay, and read the record. Which way you sign changes where the transaction is prepared, not what happens on-chain.
+
 ## Who it is for
 
 - **Agent owners** who want a small working line in USDC for their agent, and a public repayment record that grows each time the agent repays on time.
@@ -43,9 +57,7 @@ The exact conditions and the full order are in [Eligibility rules](./concepts.md
 6. [Repay](./quick_start.md#6-repay-the-draw) after `qualifies_after` and before `due_at`. Anyone can repay.
 7. [Read the record](./quick_start.md#7-check-the-record). Each repayment adds to the agent's public record.
 
-:::caution
-BAS Credit runs on BNB Smart Chain mainnet with real funds: lines, draws, fees and bonds are in USDC, and gas is paid in BNB. The contracts have not been audited. The BAS 2-of-3 multisig can pause the pool, freeze a line or lower the weekly budgets at once. Every parameter change, whether it tightens or loosens, and every upgrade of the pool and treasury contracts waits in a 48-hour timelock, where it is visible on-chain before it takes effect. See [Pause and governance](./concepts.md#pause-and-governance). The BAS Credit contract addresses are listed in [Deployed addresses](./contracts.md#deployed-addresses). Check the `to` address of every transaction against that list before you send it.
-:::
+![The seven steps from checking eligibility to a repayment record, and what each step moves](/figures/credit_line_flow.svg)
 
 ## What's in this section
 
@@ -53,6 +65,7 @@ BAS Credit runs on BNB Smart Chain mainnet with real funds: lines, draws, fees a
 - [How it works](./concepts.md): roles, fees, qualifying repayments, raises, late repayment, what happens when a draw is not repaid on time, and the eligibility rules.
 - [Quick start](./quick_start.md): open a line, draw and repay from the command line.
 - [Agentic Wallet](./agentic_wallet.md): do the same with a Binance Agentic Wallet.
+- [Owner website](./owner_web.md): open and manage a line from a browser wallet.
 - [Check an agent](./check_an_agent.md): read an agent's or an address's repayment record through the API or on-chain.
 - [MCP and skill](./agent_tools.md): let an agent check its eligibility, draw and repay through the agent-scan MCP server or skill.
 - [HTTP API](./api.md): endpoints, responses and reason codes.

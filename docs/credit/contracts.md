@@ -602,10 +602,6 @@ If the approval or the USDC balance is short, the USDC transfer inside `repay` o
 - `InviteBond` has no owner and no admin and cannot be upgraded. `CreditLens` cannot be upgraded either.
 - While the pool is paused, new lines, raises, draws and marks stop. Repayments, `leave`, reclaims, trims, transfer closes, freezes and all bond operations (deposit, release and slash) keep working. Due times keep running, and so does the 30-day idle clock, so an idle line can be reclaimed during a pause. After a pause ends, the keeper waits 3 days before marking any draw. This is an operating rule, not enforced by the contracts.
 
-:::caution
-The contracts have not been audited.
-:::
-
 ## Source and license
 
 The contracts are MIT-licensed, and the repository is public at launch: [github.com/basdotio/bas-credit-contracts](https://github.com/basdotio/bas-credit-contracts).

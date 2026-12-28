@@ -204,8 +204,6 @@ The multisig can lower these caps at once. Any other change to them, including r
 
 ## Pause and governance
 
-The BAS Credit contracts have not been audited.
-
 | Who | Actions | Takes effect |
 |---|---|---|
 | 2-of-3 multisig | Only these: pause and unpause the pool, freeze a line, lower the weekly budgets (`lowerCaps`), revoke the invite key or the keeper key, and take treasury stake that backs no line back to the multisig (`retire`) | At once |

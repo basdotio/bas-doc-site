@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 552" width="900" height="552" role="img" aria-label="The seven steps from checking eligibility to a public repayment record, and what each step moves">
+  <style>
+    .bg { fill: #ffffff; }
+    .box { fill: #ffffff; stroke: #e5e7eb; stroke-width: 1.5; }
+    .num { fill: #111827; font: 600 14px Inter, system-ui, -apple-system, "Segoe UI", sans-serif; text-anchor: middle; }
+    .name { fill: #111827; font: 600 15px Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
+    .sub { fill: #6b7280; font: 400 13px Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
+    .chip { font: 600 12px Inter, system-ui, -apple-system, "Segoe UI", sans-serif; text-anchor: middle; }
+    .arrow { stroke: #9ca3af; stroke-width: 1.5; fill: none; }
+    .c-review { fill: #eef2ff; stroke: #c7d2fe; }
+    .t-review { fill: #3730a3; }
+    .c-sign { fill: #ecfdf5; stroke: #a7f3d0; }
+    .t-sign { fill: #065f46; }
+    .c-tx { fill: #fff7ed; stroke: #fed7aa; }
+    .t-tx { fill: #9a3412; }
+  </style>
+  <rect class="bg" x="0" y="0" width="900" height="552" rx="12" />
+
+  <g>
+    <rect class="box" x="40" y="24" width="560" height="58" rx="10" />
+    <circle cx="74" cy="53" r="14" fill="#f3f4f6" />
+    <text class="num" x="74" y="58">1</text>
+    <text class="name" x="104" y="48">Check eligibility</text>
+    <text class="sub" x="104" y="68">The review names the way you qualify for and the next step</text>
+    <rect class="c-review" x="620" y="36" width="240" height="34" rx="17" />
+    <text class="chip t-review" x="740" y="58">Free, no signature</text>
+  </g>
+  <path class="arrow" d="M74 82 L74 96 M68 90 L74 97 L80 90" />
+
+  <g>
+    <rect class="box" x="40" y="98" width="560" height="58" rx="10" />
+    <circle cx="74" cy="127" r="14" fill="#f3f4f6" />
+    <text class="num" x="74" y="132">2</text>
+    <text class="name" x="104" y="122">Deposit a bond</text>
+    <text class="sub" x="104" y="142">Only when the review asks for one (status is need_bond)</text>
+    <rect class="c-tx" x="620" y="110" width="240" height="34" rx="17" />
+    <text class="chip t-tx" x="740" y="132">5 USDC, refundable</text>
+  </g>
+  <path class="arrow" d="M74 156 L74 170 M68 164 L74 171 L80 164" />
+
+  <g>
+    <rect class="box" x="40" y="172" width="560" height="58" rx="10" />
+    <circle cx="74" cy="201" r="14" fill="#f3f4f6" />
+    <text class="num" x="74" y="206">3</text>
+    <text class="name" x="104" y="196">Sign the consent</text>
+    <text class="sub" x="104" y="216">You agree that the BAS treasury sponsors this agent's line</text>
+    <rect class="c-sign" x="620" y="184" width="240" height="34" rx="17" />
+    <text class="chip t-sign" x="740" y="206">Signature, no funds</text>
+  </g>
+  <path class="arrow" d="M74 230 L74 244 M68 238 L74 245 L80 238" />
+
+  <g>
+    <rect class="box" x="40" y="246" width="560" height="58" rx="10" />
+    <circle cx="74" cy="275" r="14" fill="#f3f4f6" />
+    <text class="num" x="74" y="280">4</text>
+    <text class="name" x="104" y="270">Open the line</text>
+    <text class="sub" x="104" y="290">Send treasury.firstLine inside the 30-minute invite</text>
+    <rect class="c-tx" x="620" y="258" width="240" height="34" rx="17" />
+    <text class="chip t-tx" x="740" y="280">One transaction</text>
+  </g>
+  <path class="arrow" d="M74 304 L74 318 M68 312 L74 319 L80 312" />
+
+  <g>
+    <rect class="box" x="40" y="320" width="560" height="58" rx="10" />
+    <circle cx="74" cy="349" r="14" fill="#f3f4f6" />
+    <text class="num" x="74" y="354">5</text>
+    <text class="name" x="104" y="344">Draw</text>
+    <text class="sub" x="104" y="364">At least 5 USDC, for a term of at least 8 days</text>
+    <rect class="c-tx" x="620" y="332" width="240" height="34" rx="17" />
+    <text class="chip t-tx" x="740" y="354">One transaction</text>
+  </g>
+  <path class="arrow" d="M74 378 L74 392 M68 386 L74 393 L80 386" />
+
+  <g>
+    <rect class="box" x="40" y="394" width="560" height="58" rx="10" />
+    <circle cx="74" cy="423" r="14" fill="#f3f4f6" />
+    <text class="num" x="74" y="428">6</text>
+    <text class="name" x="104" y="418">Repay</text>
+    <text class="sub" x="104" y="438">After qualifies_after and before due_at, in one payment</text>
+    <rect class="c-tx" x="620" y="406" width="240" height="34" rx="17" />
+    <text class="chip t-tx" x="740" y="428">One transaction</text>
+  </g>
+  <path class="arrow" d="M74 452 L74 466 M68 460 L74 467 L80 460" />
+
+  <g>
+    <rect class="box" x="40" y="468" width="560" height="58" rx="10" />
+    <circle cx="74" cy="497" r="14" fill="#f3f4f6" />
+    <text class="num" x="74" y="502">7</text>
+    <text class="name" x="104" y="492">Read the record</text>
+    <text class="sub" x="104" y="512">Each repayment adds to the agent's public record</text>
+    <rect class="c-review" x="620" y="480" width="240" height="34" rx="17" />
+    <text class="chip t-review" x="740" y="502">Free, read-only</text>
+  </g>
+</svg>
