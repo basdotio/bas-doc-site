@@ -31,12 +31,12 @@
   <text class="note" x="230" y="116">free, no signature</text>
 
   <path class="ret" d="M340 154 L120 154 M128 149 L120 154 L128 159" />
-  <text class="label" x="230" y="146">way and line size</text>
-  <text class="note" x="230" y="170">bond, agent_id, agent_id_work or returning</text>
+  <text class="label" x="230" y="146">status and line size</text>
+  <text class="note" x="230" y="170">need_bond first, 5 USDC line</text>
 
   <path class="msg" d="M120 208 L560 208 M552 203 L560 208 L552 213" />
   <text class="label" x="340" y="200">approve and post the 5 USDC bond</text>
-  <text class="note" x="340" y="224">bond lane only, two confirmations</text>
+  <text class="note" x="340" y="224">two confirmations, then check again</text>
 
   <path class="msg" d="M120 262 L560 262 M552 257 L560 262 L552 267" />
   <text class="label" x="340" y="254">sign the consent</text>

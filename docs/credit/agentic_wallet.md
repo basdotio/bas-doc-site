@@ -6,7 +6,7 @@ sidebar_label: Agentic Wallet
 
 This page runs the [quick start](./quick_start.md) flow when the agent's owner is a Binance Agentic Wallet. The API calls are the same. What changes is signing and sending: the wallet signs the consent with `baw sign-message` and sends each unsigned transaction with `baw contract-call`, and the owner approves every action.
 
-An Agentic Wallet is the natural owner for the bond-free Agent ID lanes, because the same wallet can hold the Binance Agent ID those lanes ask for. The lanes check the Agent ID of the address that owns the agent, so for them the Agentic Wallet itself must own the agent NFT. An Agentic Wallet can hold an agent NFT: an agent registered from the wallet is minted straight into it (see [Register an agent from the wallet](#register-an-agent-from-the-wallet)). Check who owns the agent before you start. If the NFT stays in another wallet, that wallet opens the line and the Agentic Wallet can draw as its delegate; see [If the agent NFT stays in another wallet](#if-the-agent-nft-stays-in-another-wallet). What we have and haven't tried with a real Agentic Wallet is listed in the note at the end of this page.
+An Agentic Wallet can hold an agent NFT: an agent registered from the wallet is minted straight into it (see [Register an agent from the wallet](#register-an-agent-from-the-wallet)). Check who owns the agent before you start. If the NFT stays in another wallet, that wallet opens the line and the Agentic Wallet can draw as its delegate; see [If the agent NFT stays in another wallet](#if-the-agent-nft-stays-in-another-wallet). What we have and haven't tried with a real Agentic Wallet is listed in the note at the end of this page.
 
 Every action follows the same pattern: run `preview`, read what it shows, and run `execute` only after the owner says yes. This applies when an agent drives `baw` for you too: it shows you each preview and waits for your yes before it runs `execute`.
 
@@ -51,15 +51,7 @@ Check these in order, and stop at the first one that fails.
 
    This address sends every transaction on this page: it is the `--from` of every contract call. You set it as `WALLET` in [Set up your environment](#set-up-your-environment). When the wallet owns the agent, it is also the owner and signs the consent, so it must equal the consent's `owner` and must be `ownerOf(agentId)`. [Check that the wallet owns the agent](#check-that-the-wallet-owns-the-agent) shows how to confirm this.
 
-5. **Check the Agent ID.**
-
-   ```bash
-   baw wallet agent-id --json
-   ```
-
-   This shows whether the wallet holds a Binance Agent ID. If it doesn't, claim one in the Binance App (Web3 wallet → Agent ID). The bond-free lanes need the Agent ID to have been held for 7 days, so a new one qualifies 7 days later. They also need the agent to have been registered for 7 days and to answer on an endpoint it declares; see [Eligibility rules](./concepts.md#eligibility-rules). Without them, the agent can still open a line on the bond lane.
-
-6. **Fund the wallet.** It needs BNB for gas and USDC for the fee (0.013333… USDC for 5 USDC over 8 days), plus 5 USDC if you end up on the bond lane. Keep the total below the developer-mode cap. In our test, a whole run, from registering the agent to the repayment, cost about 0.00008 BNB in gas.
+5. **Fund the wallet.** It needs BNB for gas and USDC for the fee (0.013333… USDC for 5 USDC over 8 days), plus 5 USDC for the bond that every line needs. Keep the total below the developer-mode cap. In our test, a whole run, from registering the agent to the repayment, cost about 0.00008 BNB in gas.
 
 You also need `curl` and `jq`, and Foundry's `cast` to decode approvals and, if you register the agent from the wallet, to build the registration call.
 
@@ -89,7 +81,7 @@ The preview shows a mint: one ERC-721 token coming into the wallet, with the new
 baw contract-call execute --requestId "$(jq -r '.data.requestId' preview.json)" --json
 ```
 
-Set `AGENT_ID` to the new token ID. 200,000 gas covers a registration-file URL of ordinary length; ours used about 133,000. Once the transaction is in a block, the next section confirms that the wallet owns the agent. A new agent opens its line on the bond lane, because the bond-free lanes need it to have been registered for 7 days, among other checks; see [Bond-free lanes](./quick_start.md#bond-free-lanes).
+Set `AGENT_ID` to the new token ID. 200,000 gas covers a registration-file URL of ordinary length; ours used about 133,000. Once the transaction is in a block, the next section confirms that the wallet owns the agent. A newly registered agent can apply for a line right away.
 
 ### Check that the wallet owns the agent
 
@@ -110,7 +102,7 @@ If the owner is `WALLET`, continue with [Preview, execute and confirm](#preview-
 
 This page doesn't cover moving an existing agent NFT into an Agentic Wallet. The wallet can hold one, but moving it is a transfer, which closes any line the agent has, and we have not tried sending an agent NFT back out of an Agentic Wallet. Keep the NFT in the wallet that holds it now, and make the Agentic Wallet the agent's delegate:
 
-1. With `OWNER` set to the wallet that holds the NFT, follow [steps 1 to 4 of the quick start](./quick_start.md#1-check-eligibility) from that wallet. It is the owner: it signs the consent and opens the line. The bond-free lanes check its Agent ID, not the Agentic Wallet's.
+1. With `OWNER` set to the wallet that holds the NFT, follow [steps 1 to 4 of the quick start](./quick_start.md#1-check-eligibility) from that wallet. It is the owner: it deposits the bond, signs the consent and opens the line.
 2. From the same wallet, set the Agentic Wallet as the delegate, as in [Set a delegate](./quick_start.md#set-a-delegate-optional), with `DELEGATE` set to the Agentic Wallet's address.
 3. From the Agentic Wallet, with the helpers from [Preview, execute and confirm](#preview-execute-and-confirm), draw as in [step 5](#5-draw-on-the-line) and, when you are done, leave as in [Leave](#leave-optional). Keep `OWNER` set to the NFT's wallet and `WALLET` to the Agentic Wallet. In step 5, replace `to=$OWNER` with `to=$WALLET` if the draw should be paid to the Agentic Wallet. The Agentic Wallet can also repay, as in [step 6](#6-repay-the-draw), because anyone can repay.
 
@@ -174,23 +166,23 @@ curl -s "$API/eligibility?agent_id=$AGENT_ID" > eligibility.json
 jq '{code, status: .data.status, reason: .data.reason, tier: .data.tier, next_step: .data.next_step}' eligibility.json
 ```
 
-When the wallet has held its Agent ID for 7 days and the agent passes the other checks, expect `status` `ready` with `tier.basis` `agent_id`, or `agent_id_work` for the 25 USDC lane. `need_bond` and `rejected` mean the same as in the quick start. The response carries a consent whose deadline is about 1 hour away, so finish steps 2 to 4 within 30 minutes. On the bond lane, step 2 fetches the eligibility again, and the hour counts from that new consent.
+Expect `status` `need_bond` the first time, and `ready` once the bond is in place. The statuses mean the same as in the quick start. The response carries a consent whose deadline is about 1 hour away, so finish steps 2 to 4 within 30 minutes. Step 2 fetches the eligibility again, and the hour counts from that new consent.
 
-## 2. Deposit the bond (bond lane only)
+## 2. Deposit the bond
 
-Do this step only when `status` is `need_bond`. Preview the approval of exactly 5 USDC to the bond contract:
+Every line needs a 5 USDC bond. If `status` is already `ready`, your bond is in place: go to step 3. Otherwise, preview the approval of exactly 5 USDC to the bond contract:
 
 ```bash
 baw_preview "$(jq -c '.data.bond_transactions[0]' eligibility.json)" "$USDC"      # approve 5 USDC to the bond contract
 ```
 
-`baw_preview` checks that the approval goes to the USDC contract, but not whom it approves or how much. Decode the call data as in [step 2 of the quick start](./quick_start.md#2-deposit-the-bond-bond-lane-only) and check that it approves 5 USDC (`5000000000000000000` in the smallest unit), with the bond contract as the spender. Go by the decoded amount, not the one the preview displays, which can be rounded. Then execute it with the owner's yes.
+`baw_preview` checks that the approval goes to the USDC contract, but not whom it approves or how much. Decode the call data as in [step 2 of the quick start](./quick_start.md#2-deposit-the-bond) and check that it approves 5 USDC (`5000000000000000000` in the smallest unit), with the bond contract as the spender. Go by the decoded amount, not the one the preview displays, which can be rounded. Then execute it with the owner's yes.
 
 When `tx_status` shows that the approval has landed, preview and execute the deposit, then fetch the eligibility again:
 
 ```bash
 baw_preview "$(jq -c '.data.bond_transactions[1]' eligibility.json)" "$BOND"   # bond.deposit(agentId)
-curl -s "$API/eligibility?agent_id=$AGENT_ID" > eligibility.json           # now "ready", basis "bond"
+curl -s "$API/eligibility?agent_id=$AGENT_ID" > eligibility.json           # now "ready"
 ```
 
 The bond returns to the wallet that deposited it once the line has ended, nothing is outstanding and 4 days have passed since the deposit. See [Bonds](./concepts.md#bonds).
@@ -205,7 +197,7 @@ MSG=$(jq -c --arg w "$WALLET" '{method: "eth_signTypedData_v4", params: [$w, .]}
 baw sign-message preview --binanceChainId "$CHAIN_ID" --signType EIP712 --message "$MSG" --json | tee preview.json
 ```
 
-Check the preview as in [step 3 of the quick start](./quick_start.md#3-sign-the-consent): domain `BAS Credit`, chain 56, the pool as the verifying contract, your `agentId`, the wallet address as `owner`, `maxPremiumBps` `"0"`, and a deadline about 1 hour after you fetched the eligibility (step 1, or step 2 on the bond lane). Signing moves no funds, but it authorizes the line. With the owner's yes, execute it at once with the preview's `requestId`:
+Check the preview as in [step 3 of the quick start](./quick_start.md#3-sign-the-consent): domain `BAS Credit`, chain 56, the pool as the verifying contract, your `agentId`, the wallet address as `owner`, `maxPremiumBps` `"0"`, and a deadline about 1 hour after you fetched the eligibility (step 2, or step 1 if the bond was already in place). Signing moves no funds, but it authorizes the line. With the owner's yes, execute it at once with the preview's `requestId`:
 
 ```bash
 baw sign-message execute --requestId "$(jq -r '.data.requestId' preview.json)" --json
@@ -317,7 +309,7 @@ baw_preview "$(jq -c '.data.transaction' delegate.json)" "$POOL"   # pool.setDel
 
 ## Leave (optional)
 
-Leaving ends the line and hands it back whole to the treasury. It needs no outstanding draw, and you can't undo it: to use BAS Credit again, you apply from step 1. If you opened this line in the current weekly budget period, a new line for the same agent has to wait for the next period. Get the unsigned `pool.leave` transaction from the API and preview it:
+Leaving ends the line and hands it back whole to the treasury. It needs no outstanding draw, and you can't undo it: to use BAS Credit again, you apply from step 1, with a 5 USDC bond, and the line starts at 5 USDC again. If you opened this line in the current weekly budget period, a new line for the same agent has to wait for the next period. Get the unsigned `pool.leave` transaction from the API and preview it:
 
 ```bash
 curl -s "$API/tx/leave?agent_id=$AGENT_ID" > leave.json
@@ -329,7 +321,7 @@ The fields are explained in [step 8 of the quick start](./quick_start.md#8-leave
 
 The leave's `gas` is 600,000, so the preview runs with `--gasLimit 600000`. Leaving notifies the treasury, and the pool keeps about 317,000 gas in reserve before it does, so the leave needs a limit of at least about 412,000. A wallet's own estimate may fall short, and then the leave reverts with `HookStarved`. If the limit is too low, the preview fails with `351805` and nothing goes on chain. Our leave from an Agentic Wallet used about 72,000.
 
-If the line had a bond, the BAS keeper returns it to `bond.depositor`, the address that deposited it, once the line has ended, nothing is outstanding and `releasable_after` has passed, 4 days after the deposit. Anyone can also send it back sooner, and the bond still goes to `bond.depositor`. [`GET /tx/release`](./api.md#get-txrelease) returns the `bond.release` transaction once the bond can come back, and `BOND_HELD` before that. Preview it from the Agentic Wallet like the other steps:
+The BAS keeper returns the bond to `bond.depositor`, the address that deposited it, once the line has ended, nothing is outstanding and `releasable_after` has passed, 4 days after the deposit. Anyone can also send it back sooner, and the bond still goes to `bond.depositor`. [`GET /tx/release`](./api.md#get-txrelease) returns the `bond.release` transaction once the bond can come back, and `BOND_HELD` before that. Preview it from the Agentic Wallet like the other steps:
 
 ```bash
 curl -s "$API/tx/release?agent_id=$AGENT_ID" > release.json

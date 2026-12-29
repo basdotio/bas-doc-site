@@ -18,7 +18,7 @@ You need:
 
 - **A browser wallet** that can sign EIP-712 typed data and send a contract call with the calldata the site prepares. The site connects through Reown AppKit: browser wallets it detects in the page, and WalletConnect for a phone. Only BNB Smart Chain mainnet is offered, and the site asks the wallet to switch when it is on another network.
 - **The wallet that owns the agent.** A line belongs to an agent and is opened by `ownerOf(agentId)`. Connect that address, not the agent's own wallet.
-- **BNB** for gas, and **USDC** for the fee, plus 5 USDC for the bond if the agent ends up on the bond lane.
+- **BNB** for gas, and **USDC** for the fee, plus 5 USDC for the bond that every line needs.
 - **An agent you own** in the ERC-8004 Identity Registry on BNB Smart Chain, `0x8004A169FB4a3325136EB29fA0ceB6D2e539a432`.
 
 The site does not register agents. If you have none yet, register one from the command line as shown in [Register an agent](./quick_start.md#register-an-agent), then come back with the wallet that owns it.
@@ -40,19 +40,19 @@ An agent page shows the next step for that agent, the line and what is outstandi
 
 ## Check eligibility
 
-Choose **Check eligibility** on an agent. The review is free, needs no signature and moves nothing. It can take up to about 45 seconds when the agent has no recent Agent Doctor report and the review runs one on the spot; see [Eligibility rules](./concepts.md#eligibility-rules).
+Choose **Check eligibility** on an agent. The review is free, needs no signature and moves nothing. It can take up to about a minute; see [Eligibility rules](./concepts.md#eligibility-rules).
 
-The answer names the line the agent can open and the way it qualified (`bond`, `agent_id`, `agent_id_work` or `returning`). When only the bond lane is open, the page lists the conditions for a line without a bond that are not met right now, and you can check again once they have changed. A refusal names its reason in plain words; the codes are in [Reason codes](./api.md#reason-codes).
+The answer names the line the agent can open: 5 USDC, with a 5 USDC bond. A refusal names its reason in plain words; the codes are in [Reason codes](./api.md#reason-codes).
 
 ![The answer to the eligibility check, and the button that opens the line](/figures/credit_owner_web_eligibility.jpg)
 
-A wallet connected to a website rarely holds a Binance Agent ID: that name belongs to a Binance Agentic Wallet, which signs from the command line. If your agent is held by one, open the line as [Use a Binance Agentic Wallet](./agentic_wallet.md) describes, then name the wallet you connect here as the delegate to draw on this site.
+A Binance Agentic Wallet signs from the command line, not on a website. If your agent is held by one, open the line as [Use a Binance Agentic Wallet](./agentic_wallet.md) describes, then name the wallet you connect here as the delegate to draw on this site.
 
 ## Open the line
 
 Opening a line is three steps, each confirmed in your wallet:
 
-1. **Post the 5 USDC bond**, if the review asked for one. Two confirmations: allow the bond contract to take 5 USDC, then post it. It comes back after the line closes, no sooner than 4 days after you post it, and it is forfeited if a draw is marked not repaid on time. See [Bonds](./concepts.md#bonds).
+1. **Post the 5 USDC bond.** Two confirmations: allow the bond contract to take 5 USDC, then post it. It comes back after the line closes, no sooner than 4 days after you post it, and it is forfeited if a draw is marked not repaid on time. See [Bonds](./concepts.md#bonds).
 2. **Sign the consent.** This is an EIP-712 signature, not a transaction: it costs no gas and moves no funds. With it you agree that the BAS treasury sponsors this agent's line, and BAS issues an invite that is valid for 30 minutes.
 3. **Send one transaction** to the treasury contract before the invite runs out. The page shows the time left. After that, check eligibility again and sign a new consent.
 
@@ -106,7 +106,7 @@ The watch list is saved in this browser only, as agent IDs. Clearing the browser
 
 ## Close the line and get the bond back
 
-**Close the line** ends it as soon as nothing is outstanding. The agent's repayment record stays with the agent. A bond then comes back to the wallet that posted it, no sooner than 4 days after it was posted: the BAS keeper sends it at its next scheduled run, and once the contract would pay it out the page offers **Take it back now**, which sends the same transaction yourself.
+**Close the line** ends it as soon as nothing is outstanding. The agent's repayment record stays with the agent. The bond then comes back to the wallet that posted it, no sooner than 4 days after it was posted: the BAS keeper sends it at its next scheduled run, and once the contract would pay it out the page offers **Take it back now**, which sends the same transaction yourself.
 
 ## What the site checks before your wallet sees anything
 

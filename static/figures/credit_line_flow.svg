@@ -21,7 +21,7 @@
     <circle cx="74" cy="53" r="14" fill="#f3f4f6" />
     <text class="num" x="74" y="58">1</text>
     <text class="name" x="104" y="48">Check eligibility</text>
-    <text class="sub" x="104" y="68">The review names the way you qualify for and the next step</text>
+    <text class="sub" x="104" y="68">The review names the line on offer and the next step</text>
     <rect class="c-review" x="620" y="36" width="240" height="34" rx="17" />
     <text class="chip t-review" x="740" y="58">Free, no signature</text>
   </g>
@@ -31,8 +31,8 @@
     <rect class="box" x="40" y="98" width="560" height="58" rx="10" />
     <circle cx="74" cy="127" r="14" fill="#f3f4f6" />
     <text class="num" x="74" y="132">2</text>
-    <text class="name" x="104" y="122">Deposit a bond</text>
-    <text class="sub" x="104" y="142">Only when the review asks for one (status is need_bond)</text>
+    <text class="name" x="104" y="122">Deposit the bond</text>
+    <text class="sub" x="104" y="142">Every line needs one; the first answer is need_bond</text>
     <rect class="c-tx" x="620" y="110" width="240" height="34" rx="17" />
     <text class="chip t-tx" x="740" y="132">5 USDC, refundable</text>
   </g>

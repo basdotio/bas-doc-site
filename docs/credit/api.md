@@ -12,8 +12,8 @@ All paths below are relative to the base URL `https://www.agent.bas.io/agent/api
 
 ## Flow
 
-1. `GET /eligibility` returns the tier the agent qualifies for, the result of each check, the next step and the consent to sign.
-2. If `status` is `need_bond`, send the two `bond_transactions` to deposit the 5 USDC bond, then check again. If the agent now meets the conditions for a bond-free line, the check offers that line instead. The bond then stays held until that line has ended and 4 days have passed since the deposit.
+1. `GET /eligibility` returns the line on offer, the result of each check, the next step and the consent to sign.
+2. Every line needs a 5 USDC bond, so the first answer is normally `need_bond`. Send the two `bond_transactions` to deposit the bond, then check again: `status` is now `ready`.
 3. The owner signs `consent` (EIP-712). Signing moves no funds.
 4. `POST /line` with the consent and the signature returns the `treasury.firstLine` transaction. The owner sends it within 30 minutes.
 5. `GET /tx/borrow` returns a quote and the draw transaction.
@@ -145,7 +145,7 @@ The records in `GET /check`, `GET /loans`, `GET /pool` and `GET /activity` come 
 
 ## `GET /eligibility`
 
-Reviews the agent against the [eligibility rules](./concepts.md#eligibility-rules), picks a tier in a fixed order, and returns the result of each common check, what is missing for a line without a bond, the next step and the consent to sign. The order: once the N group and A-1 to A-3 pass, an owner reapplying for the same agent gets `returning`, even when it would also pass the W group; on a first application the W group (25 USDC) comes first, then the Agent ID tier (5 USDC). Otherwise the agent gets the bond lane. See [How the tier is chosen](./concepts.md#how-the-tier-is-chosen). The response says only whether each check passed. It returns none of the data behind a check.
+Reviews the agent against the [eligibility rules](./concepts.md#eligibility-rules), and returns the line on offer, the result of each common check, the next step and the consent to sign. Every line needs a 5 USDC bond and starts at 5 USDC; the repayment record can raise it to 25 USDC. See [The line you get](./concepts.md#the-line-you-get). The response says only whether each check passed. It returns none of the data behind a check.
 
 | Parameter | Required | Description |
 |---|---|---|
@@ -156,7 +156,7 @@ curl -s "$API/eligibility?agent_id=$AGENT_ID" > eligibility.json
 jq '{code, status: .data.status, reason: .data.reason, tier: .data.tier, next_step: .data.next_step}' eligibility.json
 ```
 
-Example response, `ready`:
+Example response, `ready`, once the bond is in place:
 
 ```json
 {
@@ -166,7 +166,7 @@ Example response, `ready`:
   "data": {
     "agent_id": "12345",
     "status": "ready",
-    "tier": { "basis": "agent_id", "amount": "5000000000000000000", "amount_usd": "5", "bonded": false },
+    "tier": { "basis": "bond", "amount": "5000000000000000000", "amount_usd": "5", "bonded": true },
     "checks": [
       { "id": "C-1", "status": "pass" }, { "id": "C-2", "status": "pass" }, { "id": "C-3", "status": "pass" },
       { "id": "C-4", "status": "pass" }, { "id": "C-5", "status": "pass" }, { "id": "C-6", "status": "pass" },
@@ -208,32 +208,16 @@ Example response, `ready`:
 ```
 
 - `status` is one of:
-  - `ready`: `code` is `0`, `next_step` is `sign_consent`, and `consent` is present.
-  - `need_bond`: `code` is still `0`, `reason` is `NEED_BOND`, `next_step` is `deposit_bond`, and both `consent` and `bond_transactions` are present.
+  - `need_bond`: the normal first answer, before the bond is in place. `code` is `0`, `reason` is `NEED_BOND`, `next_step` is `deposit_bond`, and both `consent` and `bond_transactions` are present.
+  - `ready`: the bond is in place. `code` is `0`, `next_step` is `sign_consent`, and `consent` is present.
   - `rejected`: `code` is `1`, with `reason` and `next_step`, and no `tier` or `consent`.
-- `tier` is the line the review settled on. `tier.basis` is one of:
-
-  | `basis` | Line | Bond |
-  |---|---|---|
-  | `bond` | 5 USDC | 5 USDC, refundable |
-  | `agent_id` | 5 USDC | None |
-  | `agent_id_work` | 25 USDC | None |
-  | `returning` | The tier the owner's previous line on this agent reached, 5 or 25 USDC, when the record is clean; otherwise 5 USDC | None |
-
-  `tier.bonded` is `true` on the bond lane. [Eligibility rules](./concepts.md#eligibility-rules) explains when each basis applies.
-- `checks` lists the common checks (the C group) by rule number, with `pass`, `fail` or `skipped`. `skipped` means an earlier check already decided the outcome. With `EPOCH_FULL`, C-8 is `fail`. The N, A and W checks are not listed: for a line without a bond, read `missing` below; a negative filter is not spelled out.
-- `missing` lists every condition for a line without a bond that the owner can still meet, all at once, in this order:
-  - `NO_AGENT_ID`: the owner's wallet holds no Binance Agent ID (A-1);
-  - `AGENT_ID_TOO_NEW`: it has held one for less than 7 days (A-1);
-  - `AGENT_TOO_NEW`: the agent was registered less than 7 days ago, or BAS has not indexed it yet (A-2);
-  - `ENDPOINT_SILENT`: BAS Agent Doctor has no recent L2 result for the agent (A-3). It can also just mean that no recent check ran; see the on-the-spot check below;
-  - `AGENT_ID_USED`: this Agent ID has already opened its one first line without a bond (A-6). Not checked when the wallet holds no Agent ID, or when the owner is reapplying for the agent it last held a line on.
-
-  It is always an array. It is empty when every one of these conditions is met, and also when a negative filter applies (it does not say which), when a C check rejects the request, or while a previous owner's bond is still held. These codes appear only in `missing`, never in `reason`: with `need_bond`, `reason` stays `NEED_BOND`.
-- `notes` holds plain-English notes. With `need_bond` it includes `The bond channel only opens a 5 USDC line; a raise to 25 USDC comes from the repayment record.`: a bond opens only a 5 USDC line, and the line can later be raised to 25 USDC on qualifying repayments. If a previous owner's bond is still held for the agent, a note says that depositing your own bond refunds theirs in the same transaction, or that you can wait until it is released and apply again for a line without a bond. On the bond lane, once your bond has been in the bond contract for the 4-day minimum, anyone can send it back to you, and `firstLine` reverts with `BondRequired` if that happens before it lands. A note then says so (`The bond was posted more than 4 days ago, so anyone can now send it back to the depositor; …`): send `firstLine` right away, and deposit the bond again if it has come back. The same note comes with the `firstLine` transaction from `POST /line`.
+- `tier` is the line on offer: `amount` is 5 USDC, `basis` is `bond` and `bonded` is `true`. The schema also defines the `basis` values `agent_id`, `agent_id_work` and `returning`; an application gets `bond`.
+- `checks` lists the common checks (the C group) by rule number, with `pass`, `fail` or `skipped`. `skipped` means an earlier check already decided the outcome. With `EPOCH_FULL`, C-8 is `fail`.
+- `missing` is always an array, and normally `[]`. Go by `status`: `need_bond` means the bond is needed. The schema defines the codes `NO_AGENT_ID`, `AGENT_ID_TOO_NEW`, `AGENT_TOO_NEW`, `ENDPOINT_SILENT` and `AGENT_ID_USED` for it. They describe the owner's Binance Agent ID, how long the agent has been registered and whether its endpoint answers. They never decide whether the line needs a bond: it always does.
+- `notes` holds plain-English notes. With `need_bond` it includes `The bond channel only opens a 5 USDC line; a raise to 25 USDC comes from the repayment record.`: a bond opens only a 5 USDC line, and the line can later be raised to 25 USDC on qualifying repayments. If a previous owner's bond is still held for the agent, a note says so; depositing your own bond refunds theirs in the same transaction. Once your bond has been in the bond contract for the 4-day minimum, anyone can send it back to you, and `firstLine` reverts with `BondRequired` if that happens before it lands. A note then says so (`The bond was posted more than 4 days ago, so anyone can now send it back to the depositor; …`): send `firstLine` right away, and deposit the bond again if it has come back. The same note comes with the `firstLine` transaction from `POST /line`.
 - `retry_at` is present with `EPOCH_FULL` and `LINE_OPENED_THIS_EPOCH`: the earliest start of the next weekly budget period.
 - `consent` is the complete EIP-712 request for the owner to sign as is, for example with `eth_signTypedData_v4` or `cast wallet sign --data`. Its `deadline` is one hour after the request. `sponsorId` is the treasury's own `agentId`, and `verifyingContract` is the CreditPool proxy. See [Consent (EIP-712)](./contracts.md#consent-eip-712).
-- If the agent's most recent BAS Agent Doctor result does not meet A-3 (an L2 or higher response from its declared endpoint within the last 14 days), and A-1, A-2 and A-6 pass, so that A-3 is the last condition left, the request runs a Doctor check on the spot, which can take up to about 45 seconds. While another of those conditions fails, the request uses only the stored result, and `missing` lists `ENDPOINT_SILENT` when that result does not meet A-3. Give the request a client timeout longer than that. After a passing check, no new on-the-spot check runs for 14 days; after a result below L2 or a timeout, none runs for 1 hour. The check carries on if your client disconnects, and a disconnect does not start the 1-hour wait. If the Doctor itself fails, the API returns an internal error and no wait applies.
+- The request can take up to about a minute. Give it a client timeout longer than that.
 
 `bond_transactions` in a `need_bond` response:
 
@@ -271,7 +255,7 @@ Example response, rejected:
 
 ## `POST /line`
 
-Reruns every check, adds the consent checks C-9 to C-12, signs an invite valid for 30 minutes, and returns the `treasury.firstLine` transaction for the owner to send. The invite is bound to the agent, the owner in the consent, the amount and the lane (with or without a bond).
+Reruns every check, adds the consent checks C-9 to C-12, signs an invite valid for 30 minutes, and returns the `treasury.firstLine` transaction for the owner to send. The invite is bound to the agent, the owner in the consent, the amount and the bond.
 
 The request body is JSON, at most 16 KB.
 
@@ -317,7 +301,7 @@ Example response:
   "data": {
     "agent_id": "12345",
     "status": "ready",
-    "tier": { "basis": "agent_id", "amount": "5000000000000000000", "amount_usd": "5", "bonded": false },
+    "tier": { "basis": "bond", "amount": "5000000000000000000", "amount_usd": "5", "bonded": true },
     "checks": [
       { "id": "C-1", "status": "pass" }, { "id": "C-2", "status": "pass" }, { "id": "C-3", "status": "pass" },
       { "id": "C-4", "status": "pass" }, { "id": "C-5", "status": "pass" }, { "id": "C-6", "status": "pass" },
@@ -328,7 +312,7 @@ Example response:
     "missing": [],
     "next_step": "send_transaction",
     "notes": [],
-    "invite": { "basis": "agent_id", "amount": "5000000000000000000", "amount_usd": "5", "bonded": false, "expiry": 1797683700 },
+    "invite": { "basis": "bond", "amount": "5000000000000000000", "amount_usd": "5", "bonded": true, "expiry": 1797683700 },
     "transaction": {
       "chain_id": "56",
       "to": "0x…",
@@ -375,7 +359,7 @@ Example response, `INVITE_PENDING` with the pending invite's transaction:
     "missing": [],
     "next_step": "send_pending_transaction",
     "notes": [],
-    "invite": { "basis": "agent_id", "amount": "5000000000000000000", "amount_usd": "5", "bonded": false, "expiry": 1797683700 },
+    "invite": { "basis": "bond", "amount": "5000000000000000000", "amount_usd": "5", "bonded": true, "expiry": 1797683700 },
     "transaction": {
       "chain_id": "56",
       "to": "0x…",
@@ -427,8 +411,8 @@ Example response for `agent_id`, an agent with a record:
       "amount_usd": "5",
       "available_usd": "5",
       "backer": "treasury",
-      "bonded": false,
-      "basis": "agent_id",
+      "bonded": true,
+      "basis": "bond",
       "opened_at": 1797682212,
       "frozen": false,
       "owner": "0x…"
@@ -459,7 +443,17 @@ Example response for `agent_id`, an agent with a record:
       "budget_resets_at": null,
       "record_threshold_met": false
     },
-    "bond": null,
+    "bond": {
+      "status": "active",
+      "depositor": "0x…",
+      "amount": "5000000000000000000",
+      "amount_usd": "5",
+      "bonded_at": 1797682000,
+      "deposit_tx": "0x…",
+      "releasable_after": 1798027600,
+      "closed_at": null,
+      "close_tx": null
+    },
     "defaulted": false,
     "owner_defaulted": false,
     "enrolled_at": 1797682212,
@@ -468,12 +462,6 @@ Example response for `agent_id`, an agent with a record:
     "as_of_time": 1798344000
   }
 }
-```
-
-On the bond lane, `bond` shows the deposit. While it is held:
-
-```json
-"bond": { "status": "active", "depositor": "0x…", "amount": "5000000000000000000", "amount_usd": "5", "bonded_at": 1797682000, "deposit_tx": "0x…", "releasable_after": 1798027600, "closed_at": null, "close_tx": null }
 ```
 
 An agent without a record returns its identity fields, `owner_defaulted` and `verdict`, and none of the other record fields:
@@ -835,7 +823,7 @@ jq '{code, reason: .data.reason} + (.data | {line_usd, frozen, bond})' leave.jso
 send_tx "$(jq -c '.data.transaction' leave.json)" "$POOL"   # pool.leave
 ```
 
-Example response, a line on the bond lane:
+Example response:
 
 ```json
 {
@@ -1043,13 +1031,13 @@ Ignore a `kind` you don't recognize: new kinds may be added.
 | `BAD_SIGNATURE` | The consent signature does not verify against the owner (C-10). | `sign_consent` | Sign the consent again with the owner's key or contract wallet. |
 | `INVITE_PENDING` | An unexpired invite already exists for this agent or owner (C-11), or the invite has already been used. | `send_pending_transaction` | If `data.transaction` is present, send it before `data.invite.expiry`. Otherwise check the record with `GET /check` first: an open line means the invite was used. If there is no line, an invite issued for this agent to a different owner is still open; wait for it to expire, at most 30 minutes, then check eligibility again. |
 | `RATE_LIMITED` | Too many requests (C-12, or the per-IP limit). | `retry_later` | Wait and try again. See [Rate limits and caching](#rate-limits-and-caching). |
-| `NEED_BOND` | Only the bond lane is open to this agent, and no bond is in place. | `deposit_bond` | Send the two `bond_transactions`, then check eligibility again. |
-| `AGENT_ID_USED` | From `POST /line` only: another request used the owner's Binance Agent ID for a first line without a bond while this one was being reviewed. An Agent ID used earlier does not return this code: `GET /eligibility` then fails A-6 and moves the agent to the bond lane (`need_bond`). | `check_eligibility_again` | Check eligibility again for the lane still open to you. |
+| `NEED_BOND` | The line needs a 5 USDC bond, and your bond is not in place yet. | `deposit_bond` | Send the two `bond_transactions`, then check eligibility again. |
+| `AGENT_ID_USED` | From `POST /line` only: the answer changed since the last check. | `check_eligibility_again` | Check eligibility again. |
 | `INVITES_PAUSED` | BAS is not issuing invites at the moment. | `retry_later` | Try again later. |
 | `NO_LINE` | The agent has no line from the treasury, or, with `GET /tx/leave`, no line from any sponsor. | `check_eligibility_again` | Apply for a line first. There is no line to leave. |
-| `OWNER_CHANGED` | The agent NFT changed hands. The line belongs to the owner who opened it. | `check_eligibility_again` | The new owner cannot draw on the old line. Once BAS closes it, apply for a line of your own with your Agent ID or a bond. |
+| `OWNER_CHANGED` | The agent NFT changed hands. The line belongs to the owner who opened it. | `check_eligibility_again` | The new owner cannot draw on the old line. Once BAS closes it, apply for a line of your own, with your own bond. |
 | `LINE_FROZEN` | The line is frozen. | `not_available` | No new draws. Outstanding draws can still be repaid. |
-| `BOND_MISSING` | The line is on the bond lane but the owner's own bond is not in place, or a line without a bond has another wallet's bond on the agent. With `GET /tx/release`: no bond is held for the agent. | `deposit_bond`; `check_eligibility_again` from `GET /tx/release` | Deposit your own bond with `bond.deposit(agentId)` after approving 5 USDC. It refunds any previous owner's bond in the same transaction. From `GET /tx/release`, there is no bond to send back. |
+| `BOND_MISSING` | The owner's own bond is not in place, or a previous owner's bond is still held. With `GET /tx/release`: no bond is held for the agent. | `deposit_bond`; `check_eligibility_again` from `GET /tx/release` | Deposit your own bond with `bond.deposit(agentId)` after approving 5 USDC. It refunds any previous owner's bond in the same transaction. From `GET /tx/release`, there is no bond to send back. |
 | `BOND_HELD` | `GET /tx/release` only: the bond cannot come back yet. The line has not ended, a draw is outstanding, or 4 days have not passed since the deposit. | `retry_later` | Try again after `bond.releasable_after` from `GET /check`, or let the keeper send it back. |
 | `LOAN_SIZE_OUT_OF_RANGE` | `amount` is a valid whole number outside 5 to 25 USDC. | `fix_request` | Change the amount. |
 | `TERM_OUT_OF_RANGE` | `term_days` is a whole number from 31 to 3650. | `fix_request` | Change the term to 1 to 30 days. |

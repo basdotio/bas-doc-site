@@ -10,7 +10,7 @@ BAS Credit runs on four contracts on BNB Smart Chain:
 |---|---|---|
 | `CreditPool` | Yes, transparent proxy | Holds the USDC. Records every line, draw and repayment, and marks draws not repaid on time. |
 | `TreasurySponsor` | Yes, transparent proxy | The BAS treasury, the only sponsor in this phase. Opens first lines against a BAS invite and the owner's consent, and raises, lowers and closes lines by rule. |
-| `InviteBond` | No | Holds the refundable 5 USDC bonds of the bond lane. |
+| `InviteBond` | No | Holds the refundable 5 USDC bonds. |
 | `CreditLens` | No | Read-only views over the pool. |
 
 All amounts are USDC integers with 18 decimals: 5 USDC is `5000000000000000000`. All times are Unix seconds. The ABIs are in the [`abi/`](https://github.com/basdotio/bas-credit-contracts/tree/abi-v1/abi) directory of the contracts repository.
@@ -78,7 +78,7 @@ function getParams() external view returns (Params memory);
   - `term` is in seconds, from 1 to 30 days. The HTTP API takes whole days.
   - `to` receives the USDC. It does not have to be the owner, but it must not be the pool itself or the zero address. A draw to the pool reverts with `InvalidParams`; one to the zero address reverts in the USDC transfer.
   - `maxFee` caps the fee. If the fee would be higher, the call reverts with `FeeTooHigh`. The HTTP API sets it to the quoted fee.
-  - Before it pays out, the pool asks the treasury. The treasury says yes only when the current NFT holder is the line owner (`lineOwner`) and, on the bond lane, that owner's own bond is in place. On a line without a bond, a bond from another wallet blocks the draw. A refusal reverts with `BorrowBlockedByBacker`.
+  - Before it pays out, the pool asks the treasury. The treasury says yes only when the current NFT holder is the line owner (`lineOwner`) and that owner's own bond is in place. (For a line whose `lineBonded` is `false`, a bond from another wallet blocks the draw instead.) A refusal reverts with `BorrowBlockedByBacker`.
   - It needs a gas limit of at least about 869,000; send 1,000,000. Emits `Borrowed`.
 - `repay` repays one draw in full: principal plus the whole fee, even when repaid early. Anyone can call it, also while the pool is paused and after the due time, until the draw is marked. The caller must first approve the pool for the amount due, and the pool takes the USDC from the caller. `expectedAgentId` and `maxDue` make sure the payer repays the draw it meant to (`WrongLoan`) and no more than it expected (`DueTooHigh`). A repayment counts as a qualifying repayment when the time held, capped at the term, is at least the draw's `minScoreTerm`. Emits `Repaid`.
 - `leave` ends the agent's line. The owner or the delegate can call it, only when no draw is outstanding (`LoanOpen` otherwise), also while paused. The whole line goes back to the sponsor. The agent's record and first-line date stay.
@@ -244,16 +244,16 @@ function closeTransferred(uint256 id) external;
 function reclaim(uint256 id) external returns (uint256 amount);
 ```
 
-- `firstLine` opens a first line. Anyone can submit it; in practice the owner sends the transaction that `POST /line` returns. It needs two signatures: a BAS invite for this agent, this owner, this amount and this lane, valid for 30 minutes, and the owner's [consent](#consent-eip-712).
+- `firstLine` opens a first line. Anyone can submit it; in practice the owner sends the transaction that `POST /line` returns. It needs two signatures: a BAS invite for this agent, this owner, this amount and this `bonded` value, valid for 30 minutes, and the owner's [consent](#consent-eip-712).
   - The invite must not have expired, and its `expiry` must be no more than 1 hour ahead (`InviteExpired` otherwise). BAS signs invites for 30 minutes.
-  - `amount` must be the first tier (5 USDC) or the second (25 USDC). The bond lane (`bonded`) opens 5 USDC only.
-  - On the bond lane the consenting owner's own bond must be in place (`BondRequired`). Without a bond, a bond someone else posted on the agent blocks the line (`StaleBond`).
+  - Every line needs a 5 USDC bond and starts at 5 USDC, so the invite you get has `bonded` `true` and an `amount` of 5 USDC. The consenting owner's own bond must be in place (`BondRequired` otherwise).
+  - The contract also defines a call with `bonded` `false`, for an `amount` of 5 or 25 USDC (`BadAmount` otherwise). There, a bond someone else posted on the agent blocks the line (`StaleBond`).
   - The owner must never have been marked (`OwnerDefaulted`), and this week's budget must have room (`EpochCapReached`, `TrustCapReached`).
   - The pool then checks the consent: the owner in it is the current NFT holder and signed it, with the right nonce (`BadConsent` otherwise), before its deadline (`ConsentExpired`).
   - Records `lineOwner` and `lineBonded`. Emits `Invited` and `FirstLine`, and the pool emits `SponsorChanged`, `PremiumSet` and `Vouched`.
 - `agentId` is the treasury's identity. It is the `sponsorId` in every consent.
 - `lineOwner(id)` is the owner who consented to the line. Draws on the line work only while this address holds the agent NFT, from the address itself or its delegate. After the line ends it still returns the last line owner, so read it together with `lens.available(id)` or the `line` of `creditReport`: it means something only while a line is open.
-- `lineBonded(id)` is `true` when the line was opened on the bond lane.
+- `lineBonded(id)` is `true` when the line was opened with a bond.
 - `eligibleForRaise(id)` says whether a raise to 25 USDC passes the record checks now: a treasury line above 0 and below 25 USDC; the agent never marked and not frozen; at least 3 qualifying repayments; 14 days since its first line; an internal check on repayment history, which on the usual path is already met by the time the other conditions hold; and the current NFT holder is the line owner and has never been marked. A raise also needs room in the weekly raise budget and free treasury stake. The keeper also checks the line owner's own record off-chain: its own 3 qualifying repayments and 14 days since it first opened a line for the agent, no late repayment of its own on the agent, and no draw on the agent past its due time. See [Raises](./concepts.md#raises).
 - `reclaimableAt(id)` is when `reclaim` will succeed if nothing else happens: 30 days after the latest of the line's opening or raise, the last draw and the last repayment. It is 0 when there is nothing to reclaim or a draw is outstanding.
 - `epochRoom` and `raiseRoom` are what is left in the current weekly period for new first lines and for raises. `GET /pool` reports the same values.
@@ -560,10 +560,10 @@ Calls that notify the treasury, such as `borrow`, `leave` and a repayment on a f
 | `AlreadyLined` | The agent already has a treasury line. |
 | `InviteExpired` | The 30 minutes have passed, or the invite's `expiry` is more than 1 hour ahead. Start again from `GET /eligibility` (step 1 of the quick start). |
 | `InviteUsed` | The invite has already opened a line. |
-| `NotInvited` | The invite does not recover to an allowed key: the invite key has been revoked, or the invite does not match the consent's `owner`, the amount or the lane it was signed for. Wait until the invite has expired, 30 minutes after `POST /line`, then start again from `GET /eligibility`. |
-| `BadAmount` | The amount is not an allowed tier for this lane. |
-| `BondRequired` | Bond lane, but the consenting owner's own bond is not in place. |
-| `StaleBond` | No-bond lane, but another wallet's bond is on the agent. Wait until it is released, or deposit your own bond. |
+| `NotInvited` | The invite does not recover to an allowed key: the invite key has been revoked, or the invite does not match the consent's `owner`, the amount or the `bonded` value it was signed for. Wait until the invite has expired, 30 minutes after `POST /line`, then start again from `GET /eligibility`. |
+| `BadAmount` | The amount is not allowed for this `bonded` value: 5 USDC with a bond. |
+| `BondRequired` | `bonded` is `true`, but the consenting owner's own bond is not in place. Deposit the bond, then start again from `GET /eligibility`. |
+| `StaleBond` | `bonded` is `false`, but another wallet's bond is on the agent. Deposit your own bond, which refunds the other one. |
 | `OwnerDefaulted` | The owner in the consent has a draw marked not repaid on time. |
 | `EpochCapReached` / `TrustCapReached` / `RaiseCapReached` | The weekly budget has no room. |
 | `NotEligible` | `raise` while `eligibleForRaise` is false. |

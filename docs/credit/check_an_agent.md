@@ -80,8 +80,8 @@ Read `exists` before you treat `has_record: false` as a new agent. BAS reads `ex
     "amount_usd": "5",
     "available_usd": "0",
     "backer": "treasury",
-    "bonded": false,
-    "basis": "agent_id",
+    "bonded": true,
+    "basis": "bond",
     "opened_at": 1797750000,
     "frozen": false,
     "owner": "0x…"
@@ -112,7 +112,17 @@ Read `exists` before you treat `has_record: false` as a new agent. BAS reads `ex
     "budget_resets_at": null,
     "record_threshold_met": true
   },
-  "bond": null,
+  "bond": {
+    "status": "active",
+    "depositor": "0x…",
+    "amount": "5000000000000000000",
+    "amount_usd": "5",
+    "bonded_at": 1797749700,
+    "deposit_tx": "0x…",
+    "releasable_after": 1798095300,
+    "closed_at": null,
+    "close_tx": null
+  },
   "defaulted": false,
   "owner_defaulted": false,
   "enrolled_at": 1797750000,
@@ -166,7 +176,7 @@ Amounts without a suffix are in USDC smallest units (18 decimals). Fields ending
 | `line.available_usd` | The line minus the principal outstanding. It does not show whether a draw would go through: it can be above 0 when the line holder is marked (`owner_defaulted`) or no longer owns the agent (compare `line.owner` with `ownerOf`), and nothing can be drawn then. |
 | `line.backer` | `"treasury"` when the BAS treasury backs the line, otherwise the backing identity's `agentId`. In this phase the treasury is the only sponsor. |
 | `line.bonded` | `true` when a 5 USDC bond backs the line. |
-| `line.basis` | How the line was granted: `bond`, `agent_id`, `agent_id_work` or `returning`. See [Eligibility rules](./concepts.md#eligibility-rules). |
+| `line.basis` | How the line was opened: `bond` for a line with a bond. The schema also defines `agent_id`, `agent_id_work` and `returning`. |
 | `line.opened_at` | When this line opened. |
 | `line.frozen` | `true` when the line is frozen and cannot be drawn on. Freezing shrinks the line to the principal outstanding; it shrinks again as each draw is repaid, and the line ends when nothing is outstanding. |
 | `line.owner` | The owner who signed the consent for the line. Only this address, or the delegate it sets, can draw on the line, and only while this address still owns the agent. `null` until BAS's indexer has recorded it. |
@@ -191,7 +201,7 @@ Amounts without a suffix are in USDC smallest units (18 decimals). Fields ending
 | `raise_progress.blocked_by_late` | `true` when a late repayment by the line's owner means this line can no longer be raised, or while a draw on the agent is past its due time. |
 | `raise_progress.blocked_by_budget`, `raise_progress.budget_resets_at` | `true` when this period's raise budget is too low for this raise, so the keeper waits even if every other condition is met; `budget_resets_at` is then when the next period can start. It is a network-wide limit, not about this agent. `null` when BAS could not read the chain. |
 | `raise_progress.record_threshold_met` | Whether the agent's on-chain repayment record meets the treasury's threshold for a raise: `true` or `false`, never a number. While it is `false`, no raise happens even when every other condition is met; repaying on time moves the record toward it. `null` when BAS could not read the chain. |
-| `bond` | The agent's most recent bond, `null` if it never had one. The example above is a line without a bond. |
+| `bond` | The agent's most recent bond, `null` if it never had one. It stays in the record after the bond is returned or forfeited. |
 | `bond.status` | `active` while held, `released` once returned, `slashed` once forfeited after a draw was marked not repaid on time. |
 | `bond.depositor` | The address the bond goes back to. It is not necessarily the current owner. |
 | `bond.amount`, `bond.amount_usd` | The bond, 5 USDC, in the smallest unit and in USDC. |
