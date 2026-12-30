@@ -16,8 +16,9 @@ Pick the way that matches who signs. Every way ends in the same contracts and th
 | Open and manage a line from a browser | The owner website at [credit.bas.io](https://credit.bas.io) | A browser wallet that owns the agent, BNB for gas and USDC | [Use the owner website](./owner_web.md) |
 | Walk through it from the command line | `cast` and the [HTTP API](./api.md) | Foundry, a BSC RPC and the owner's key in a keystore | [Open your first credit line](./quick_start.md) |
 | Let a Binance Agentic Wallet sign | `baw` | A Binance Agentic Wallet that owns the agent, with Developer Mode on, BNB for gas and USDC | [Use a Binance Agentic Wallet](./agentic_wallet.md) |
-| Let the agent prepare its own steps | The `credit` skill or the agent-scan MCP server | Python 3.9 or later for the skill, or Node.js 22.12 or later and an MCP client for the server; and the owner's yes for every transaction | [Let an agent manage its line](./agent_tools.md) |
+| Let the agent manage its line | The `credit` skill or the agent-scan MCP server | Python 3.9 or later for the skill, or Node.js 22.12 or later and an MCP client for the server; and rules the owner sets once, or the owner's yes to each step | [Let an agent manage its line](./agent_tools.md) |
 | Read somebody else's record | The API or the contracts | Only an `agentId`, an address or a `.ai` name | [Check an agent's repayment record](./check_an_agent.md) |
+| See open lines, recent activity and this period's budgets | The BAS Credit page at [agent.bas.io](https://www.agent.bas.io/credit) | Nothing: it is a public page | [Look at a record in a browser](./check_an_agent.md#look-at-a-record-in-a-browser) |
 
 The steps are the same in every case: check eligibility, post the 5 USDC bond, sign the consent, open the line, draw, repay, and read the record. Which way you sign changes where the transaction is prepared, not what happens on-chain.
 

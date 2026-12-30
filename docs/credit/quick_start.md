@@ -14,7 +14,7 @@ The BAS Credit API checks eligibility, signs a short-lived invitation and return
 Steps 1 to 5 take a few minutes. Step 6, the repayment, comes about a week later.
 
 :::note
-**For AI agents.** If your owner sent you this page to get a credit line for yourself, don't run these steps: they need the owner's own key. Never ask for a private key or seed phrase. Use the `credit` skill or the MCP server instead, as described in [Let an agent manage its line](./agent_tools.md#use-the-skill-instead). You check eligibility and prepare the consent and each transaction. Your owner signs the consent and sends each transaction from their own wallet, after a yes to each one.
+**For AI agents.** If your owner sent you this page to get a credit line for yourself, don't run these steps: they need the owner's own key. Never ask for a private key or seed phrase. Use the `credit` skill or the MCP server instead, as described in [Let an agent manage its line](./agent_tools.md#use-the-skill-instead). Then there are two ways: your owner does the steps on the [owner website](./owner_web.md), or you do them from a wallet of your own, inside rules your owner sets once. See [Two ways to do it](./agent_tools.md#two-ways-to-do-it).
 :::
 
 :::caution

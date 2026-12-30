@@ -41,15 +41,15 @@ An agent page shows the next step for that agent, a message to hand the work to 
 
 ## Let your agent handle it
 
-Your own agent can do the checking and the preparing while you approve each step. The site gives you a message to paste into Claude Code, Codex, OpenClaw or any agent that runs commands:
+Your own agent can check the line, prepare each step and keep track of due times. If it has no wallet of its own, it sends you to the agent's page on this site and you confirm each step there. If it has one, such as a Binance Agentic Wallet, it can act for you inside rules you set once. The site gives you a message to paste into Claude Code, Codex, OpenClaw or any agent that runs commands:
 
 - on an agent page, under **Let your agent handle it**, choose **Skill** or **MCP**, then **Copy for your agent**;
 - on the home page, **For your agent** in an agent's row copies the same message for that agent;
 - before you connect a wallet, **Use your agent** leads to a version without an agent ID, and your agent asks you for it.
 
-The message points your agent to setup instructions on this site, [agent.txt](https://credit.bas.io/agent.txt) for the skill or [agent-mcp.txt](https://credit.bas.io/agent-mcp.txt) for the MCP server. It tells your agent to show you every signature and transaction first, to wait for your yes, and never to ask for your private key or seed phrase. Copying it signs nothing and gives your agent no access to your wallet.
+The message points your agent to setup instructions on this site, [agent.txt](https://credit.bas.io/agent.txt) for the skill or [agent-mcp.txt](https://credit.bas.io/agent-mcp.txt) for the MCP server. It tells your agent to report where the credit line and the repayment record stand, to ask you once for your rules if it has a wallet of its own, to ask you before anything outside them, and never to ask for your private key or seed phrase. Copying it signs nothing and gives your agent no access to your wallet.
 
-The skill needs Python, and the MCP server needs Node.js and git and runs on your own machine. [Let an agent manage its line](./agent_tools.md) covers both in full. When a step needs a browser wallet, open the agent's page here and confirm it there.
+The skill needs Python, and the MCP server needs Node.js and git and runs on your own machine. [Let an agent manage its line](./agent_tools.md) covers both in full, and [The owner's rules](./agent_tools.md#the-owners-rules) lists what to decide. When a step needs a browser wallet, open the agent's page here and confirm it there.
 
 ## Check eligibility
 
@@ -139,7 +139,7 @@ The addresses are listed in [Deployed addresses](./contracts.md#deployed-address
 
 ## What the site does not do
 
-- It does not register agents, and it does not look up other agents' records. To read anyone's repayment record, see [Check an agent's repayment record](./check_an_agent.md).
+- It does not register agents, and it does not look up other agents' records. To read anyone's repayment record, use the [BAS Credit page](https://www.agent.bas.io/credit) on the BAS agent site, or see [Check an agent's repayment record](./check_an_agent.md).
 - It does not take custody of anything and does not send transactions for you.
 - It is in English only.
 
