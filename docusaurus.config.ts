@@ -97,6 +97,10 @@ const config: Config = {
               to: "/bas_guard/overview",
             },
             {
+              label: "BAS Credit",
+              to: "/credit/overview",
+            },
+            {
               label: "GraphQL",
               to: "/graphql",
             },

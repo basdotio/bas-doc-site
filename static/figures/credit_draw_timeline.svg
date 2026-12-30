@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 300" width="900" height="300" role="img" aria-label="A draw's timeline: when repaying is too early to count, when it counts as a qualifying repayment, and when it is past due">
+  <style>
+    .bg { fill: #ffffff; }
+    .axis { stroke: #9ca3af; stroke-width: 2; fill: none; }
+    .tick { stroke: #111827; stroke-width: 2; }
+    .pt { fill: #111827; font: 600 13px Inter, system-ui, -apple-system, "Segoe UI", sans-serif; text-anchor: middle; }
+    .ps { fill: #6b7280; font: 400 12px Inter, system-ui, -apple-system, "Segoe UI", sans-serif; text-anchor: middle; }
+    .band { font: 600 12.5px Inter, system-ui, -apple-system, "Segoe UI", sans-serif; text-anchor: middle; }
+    .note { fill: #6b7280; font: 400 12px Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  </style>
+  <rect class="bg" x="0" y="0" width="900" height="300" rx="12" />
+
+  <rect x="120" y="118" width="300" height="44" fill="#f3f4f6" />
+  <rect x="420" y="118" width="300" height="44" fill="#ecfdf5" />
+  <rect x="720" y="118" width="120" height="44" fill="#fff7ed" />
+  <line class="axis" x1="60" y1="140" x2="840" y2="140" />
+
+  <line class="tick" x1="120" y1="128" x2="120" y2="152" />
+  <line class="tick" x1="420" y1="128" x2="420" y2="152" />
+  <line class="tick" x1="720" y1="128" x2="720" y2="152" />
+
+  <text class="pt" x="120" y="84">Draw taken</text>
+  <text class="ps" x="120" y="104">the fee is charged in full</text>
+
+  <text class="pt" x="420" y="84">qualifies_after</text>
+  <text class="ps" x="420" y="104">the window opens</text>
+
+  <text class="pt" x="720" y="84">due_at</text>
+  <text class="ps" x="720" y="104">the term ends</text>
+
+  <text class="band" x="270" y="190" fill="#4b5563">on time, too early to count</text>
+  <text class="band" x="570" y="190" fill="#065f46">on time and counting</text>
+  <text class="band" x="780" y="190" fill="#9a3412">past due</text>
+
+  <text class="note" x="60" y="236">Repaying in the middle band is a qualifying repayment. A term shorter than 7 days never counts,</text>
+  <text class="note" x="60" y="256">and a 7-day term counts only if you repay at exactly the due time, so pick 8 days or more.</text>
+  <text class="note" x="60" y="276">The fee is 1% per 30 days, prorated to the term, and is not reduced when you repay early.</text>
+</svg>
