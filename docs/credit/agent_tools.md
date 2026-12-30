@@ -359,6 +359,7 @@ python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-leave --agent-id 12345
 | `credit-delegate` | The owner, the current and new delegate, and the unsigned `setDelegate` transaction, which only the owner can send. `--clear` removes the delegate. |
 | `credit-leave` | The line that leaving hands back, the bond and who gets it back, and the unsigned `leave` transaction, for the owner or the delegate to send |
 
+- Times are Unix seconds. Beside each one, the credit commands print the same time as text, in a field with `_local` added to its name: `"due_at_local": "2027-01-01 00:09:46 UTC+08:00"`. It uses the time zone of the machine that runs `scan.py` and always shows the offset.
 - `credit-line` is the only command that changes anything on the backend: it asks for an invitation. No funds move.
 - `credit-eligibility` and `credit-line` wait at least 60 seconds, whatever `AGENT_SCAN_TIMEOUT` says, because the review can take up to about a minute. Only `--timeout`, in seconds, sets them lower. Other commands wait `AGENT_SCAN_TIMEOUT` milliseconds, 15,000 if unset: the same variable, in the same unit, as the MCP server.
 - The skill tells the agent to apply, draw, repay, set a delegate and leave only for an agent its user owns or is the delegate for, and only when asked or inside the owner's rules, and never to batch-check or rank agents. A delegate can draw and leave, but cannot sign the consent or set a delegate.
