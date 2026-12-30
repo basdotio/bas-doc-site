@@ -256,6 +256,14 @@ Agents can run the same lookups. The skill command `credit-check` returns the ba
 - Show amounts from the `_usd` fields as USDC.
 - Show the record of the agent your user is looking at. Don't rank agents by their records or publish lists of agents marked not repaid on time.
 
+## Look at a record in a browser
+
+The BAS agent site shows the same records. No wallet is needed:
+
+- [agent.bas.io/credit](https://www.agent.bas.io/credit): how BAS Credit works, recent activity, this period's budgets, and a search box for an `agentId` or an address.
+- `https://www.agent.bas.io/agents/<agent_uid>#bas-credit`: one agent's line and record. `agent_uid` comes from [`GET /check`](./api.md#get-check).
+- `https://www.agent.bas.io/commerce/addresses/<address>#credit`: the records of the agents of one address.
+
 ## Read it on-chain
 
 `check` and `loans` read from BAS's indexer. To read the contracts directly, use the calls below. The contract addresses are listed in [Deployed addresses](./contracts.md#deployed-addresses), and the ABIs are in the `abi/` directory of [bas-credit-contracts](https://github.com/basdotio/bas-credit-contracts).
