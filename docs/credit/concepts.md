@@ -1,6 +1,7 @@
 ---
 sidebar_position: 2
 sidebar_label: How it works
+description: "The rules behind BAS Credit: bonds, fees and terms, raises from 5 to 25 USDC, late repayments, marks and eligibility checks."
 ---
 # How credit lines work
 
@@ -102,7 +103,8 @@ The BAS keeper raises a 5 USDC line to 25 USDC automatically once all of these h
 - at least 14 days have passed since that owner first opened a line for the agent;
 - that owner has never repaid a draw on the agent late, and no draw on the agent is past its due time;
 - the current owner of the agent NFT is still the owner who opened the line;
-- this week's raise budget has room.
+- this week's raise budget has room;
+- the treasury has enough idle stake for the higher line.
 
 Only the record of the owner who holds the line counts toward a raise: after the agent NFT changes hands, the new owner starts from zero (see [Transfers](#transfers)). The line must also not be frozen, and neither the agent nor its owner may have been marked not repaid on time. The contract also runs an internal check on the repayment history. On the usual path that check is already met by the time the first three conditions hold. `GET /check` shows whether it is met in `raise_progress.record_threshold_met`, as a yes or no. The earliest raise is on day 21: a 5 USDC line holds one draw at a time, and each draw must be held for the 7-day holding period before its repayment qualifies.
 
@@ -113,7 +115,7 @@ Progress is shown as "Qualifying repayments 2/3". The `check` endpoint does not 
 A repayment is late when it lands after `due_at`, whether during the grace period or after it. A late repayment:
 
 - still counts as a qualifying repayment if the term was long enough, and is recorded as late;
-- brings a line above 5 USDC back down to 5 USDC. The BAS keeper takes back the undrawn part at once; if part of the line is still drawn, it takes back the rest after those draws are repaid; and
+- brings a line above 5 USDC back down to 5 USDC. The BAS keeper takes back the undrawn part on its next regular run; if part of the line is still drawn, it takes back the rest after those draws are repaid; and
 - ends this owner's eligibility for a raise on the agent, permanently. That includes any line the same owner reopens for the agent later: it stays at 5 USDC.
 
 ## Not repaid on time
@@ -150,7 +152,7 @@ After a transfer:
 Before you take over an agent, check it with `check` or `loans`. A draw left outstanding by the previous owner can still get the agent marked for good if nobody repays it.
 :::
 
-The agent's repayment record stays with the agent. Looking up an address with `check` counts only the draws taken while that address was the owner.
+The agent's repayment record stays with the agent. Looking up an address with `check` lists the records of its agents, and the `wallet` part counts only the draws taken while that address was the owner.
 
 ## Lines that close
 
@@ -230,7 +232,7 @@ The BAS backend runs these rules twice: when you call `eligibility`, and again w
 - C-7 and C-8 run last, with the 5 USDC a new line starts at.
 - If every check passes, `status` tells you whether the bond is in place. See [The line you get](#the-line-you-get).
 
-The response lists the common checks (C-1 to C-8, C-13 and C-14; `POST /line` adds C-9 to C-12) by ID with `pass`, `fail` or `skipped`; a check is `skipped` when an earlier result already decided the outcome. The response does not return the data behind any check. Reason codes are explained in [HTTP API](./api.md#reason-codes).
+The response lists the common checks (C-1 to C-8, C-13 and C-14; `POST /line` adds C-9 to C-12) by ID with `pass`, `fail` or `skipped`; a check is `skipped` when another one already decided the outcome. The response does not return the data behind any check. Reason codes are explained in [HTTP API](./api.md#reason-codes).
 
 ### Common checks
 
@@ -256,7 +258,7 @@ When you submit the consent to `line`, four more checks run:
 | ID | Check | Reason code if it fails |
 |---|---|---|
 | C-9 | The consent fields are correct, and its `deadline` is at least 30 minutes from now. The consent that `eligibility` returns has a deadline 1 hour ahead, so request the line within 30 minutes of fetching it. | `BAD_CONSENT` |
-| C-10 | The signature is valid: ECDSA for an externally owned account, ERC-1271 for a contract wallet. | `BAD_SIGNATURE` |
+| C-10 | The signature is valid: ECDSA for an address without code, ERC-1271 for an address with code. That includes a contract wallet and an ordinary address with an EIP-7702 delegation. | `BAD_SIGNATURE` |
 | C-11 | There is no unexpired invite for this agent or this owner. If the pending invite is yours, the response includes its transaction again. | `INVITE_PENDING` |
 | C-12 | The request is within the rate limits in [HTTP API](./api.md). | `RATE_LIMITED` |
 
@@ -268,7 +270,7 @@ Every line needs a 5 USDC bond and starts at 5 USDC. This is the same for an age
 |---|---|---|
 | `need_bond` | Your bond is not in place yet. This is the normal first answer. The response includes the two deposit transactions. | [Deposit the bond](./quick_start.md#2-deposit-the-bond), then check eligibility again. |
 | `ready` | Your bond is in place. | [Sign the consent](./quick_start.md#3-sign-the-consent) and request the line. |
-| `rejected` | A common check failed. `reason` names it. | See the [reason codes](./api.md#reason-codes). |
+| `rejected` | A common check failed, or BAS could not run the review right now (for example `CREDIT_UNAVAILABLE`). `reason` names it. | See the [reason codes](./api.md#reason-codes). |
 
 If a previous owner's bond is still held, the status is `need_bond` too. Depositing your own bond refunds the previous one in the same transaction.
 

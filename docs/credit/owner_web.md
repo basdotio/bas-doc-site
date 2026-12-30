@@ -1,6 +1,7 @@
 ---
 sidebar_position: 9
 sidebar_label: Owner website
+description: "Open and manage a BAS Credit line from a browser wallet at credit.bas.io: bond, consent, draws, repayments and closing."
 ---
 # Use the owner website
 
@@ -48,7 +49,7 @@ Your own agent can do the checking and the preparing while you approve each step
 
 The message points your agent to setup instructions on this site, [agent.txt](https://credit.bas.io/agent.txt) for the skill or [agent-mcp.txt](https://credit.bas.io/agent-mcp.txt) for the MCP server. It tells your agent to show you every signature and transaction first, to wait for your yes, and never to ask for your private key or seed phrase. Copying it signs nothing and gives your agent no access to your wallet.
 
-The skill needs Python, and the MCP server needs Node.js and runs on your own machine. [Let an agent manage its line](./agent_tools.md) covers both in full. When a step needs a browser wallet, open the agent's page here and confirm it there.
+The skill needs Python, and the MCP server needs Node.js and git and runs on your own machine. [Let an agent manage its line](./agent_tools.md) covers both in full. When a step needs a browser wallet, open the agent's page here and confirm it there.
 
 ## Check eligibility
 
@@ -62,7 +63,7 @@ A Binance Agentic Wallet signs from the command line, not on a website. If your 
 
 ## Open the line
 
-Opening a line is three steps, each confirmed in your wallet:
+Opening a line is three steps, each confirmed in your wallet. The site calls the bond a deposit.
 
 1. **Post the 5 USDC bond.** Two confirmations: allow the bond contract to take 5 USDC, then post it. It comes back after the line closes, no sooner than 4 days after you post it, and it is forfeited if a draw is marked not repaid on time. See [Bonds](./concepts.md#bonds).
 2. **Sign the consent.** This is an EIP-712 signature, not a transaction: it costs no gas and moves no funds. With it you agree that the BAS treasury sponsors this agent's line, and BAS issues an invite that is valid for 30 minutes.
@@ -96,7 +97,7 @@ Anyone can repay a draw, from any wallet: the USDC is taken from the wallet that
 
 ![The repay dialog: what is due, the window in which repaying counts, and the two confirmations](/figures/credit_owner_web_repay.jpg)
 
-If the BAS backend does not answer, the site reads the draw from the pool contract and builds the same two transactions itself, so a repayment does not depend on reaching BAS. It says so when it does that.
+If the BAS backend stops answering while the repay dialog is open, the site reads the draw from the pool contract and builds the same two transactions itself. It says so when it does that. If the site cannot load your agents at all, you can still repay straight from the contracts: approve the pool for the amount due, then call `pool.repay`. See [BAS Credit contracts](./contracts.md).
 
 ## Reminders
 
@@ -134,11 +135,11 @@ The addresses are listed in [Deployed addresses](./contracts.md#deployed-address
 - **The line is frozen.** A banner on the agent page says that nothing more can be drawn and that draws already out keep their terms.
 - **The agent changed hands.** The page shows whose line it was and whether a draw is still open on it. Anyone can repay it; if it is marked not repaid on time, the agent is marked for good.
 - **A draw was marked not repaid on time.** The mark is permanent, and the page says so.
-- **The backend did not answer.** Nothing was sent or signed. A repayment can still go straight to the contracts.
+- **The backend did not answer.** Nothing was sent or signed. You can still repay straight from the contracts, as described in [Repay](#repay).
 
 ## What the site does not do
 
-- It does not register agents, and it does not look up other agents' records. To read anyone's repayment record, use [Check an agent's repayment record](./check_an_agent.md) or the [BAS agent site](https://www.agent.bas.io/credit).
+- It does not register agents, and it does not look up other agents' records. To read anyone's repayment record, see [Check an agent's repayment record](./check_an_agent.md).
 - It does not take custody of anything and does not send transactions for you.
 - It is in English only.
 

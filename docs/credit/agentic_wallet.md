@@ -1,6 +1,7 @@
 ---
 sidebar_position: 4
 sidebar_label: Agentic Wallet
+description: "Open, draw on and repay a BAS Credit line when a Binance Agentic Wallet owns the agent, with the baw command line."
 ---
 # Use a Binance Agentic Wallet
 
@@ -23,8 +24,13 @@ Check these in order, and stop at the first one that fails.
    ```bash
    npm install -g @binance/agentic-wallet
    baw auth signin --json > signin.json
-   jq -r '.data.urlForWeb' signin.json   # open it and scan the QR code with the Binance App
-   baw auth verify --qrCodeId "$(jq -r '.data.qrCodeId' signin.json)" --code <pairing code> --json
+   jq -r '.data.urlForWeb' signin.json
+   ```
+
+   With the pairing code from the App in place of `PAIRING_CODE`:
+
+   ```bash
+   baw auth verify --qrCodeId "$(jq -r '.data.qrCodeId' signin.json)" --code "PAIRING_CODE" --json
    ```
 
    `baw` connects to Binance directly and does not read `HTTPS_PROXY`. If your network needs a proxy, use a system-wide one, or the sign-in fails with `NETWORK_ERROR`.
@@ -57,10 +63,10 @@ You also need `curl` and `jq`, and Foundry's `cast` to decode approvals and, if 
 
 ## Set up your environment
 
-Use the environment block from [Set up your environment](./quick_start.md#set-up-your-environment), with `OWNER` set to the address that owns the agent and `AGENT_ID` set to the agent. On the main path of this page, the owner is the Agentic Wallet itself. Then add the Agentic Wallet's address, which sends every transaction on this page:
+Use the environment block from [Set up your environment](./quick_start.md#set-up-your-environment), with `OWNER` set to the address that owns the agent and `AGENT_ID` set to the agent. On the main path of this page, the owner is the Agentic Wallet itself. In zsh, run `setopt interactive_comments` first, as described there. Then add the Agentic Wallet's address, as `baw wallet address` prints it, which sends every transaction on this page:
 
 ```bash
-export WALLET=0x...   # the Agentic Wallet address from baw wallet address
+export WALLET=0x...
 ```
 
 `ACCOUNT`, the keystore import and `send_tx` are not needed for anything the Agentic Wallet sends: the wallet holds its key and sends its own transactions. You need them only when another address of yours sends a transaction with Foundry, as on the quick start page: the owner's steps when the agent NFT stays in another wallet, or a repayment from another address.
@@ -91,7 +97,7 @@ Set `AGENT_ID` to the new token ID. 200,000 gas covers a registration-file URL o
 curl -s "$RPC" -H 'Content-Type: application/json' \
   -d "$(jq -nc --arg to "$REGISTRY" --arg data "0x6352211e$(printf '%064x' "$AGENT_ID")" \
         '{jsonrpc: "2.0", id: 1, method: "eth_call", params: [{to: $to, data: $data}, "latest"]}')" \
-  | jq -r 'if .result then "0x" + .result[26:] else .error.message end'   # ownerOf(agentId)
+  | jq -r 'if .result then "0x" + .result[26:] else .error.message end'
 ```
 
 It prints the owner in lower case. Compare it with `WALLET`, ignoring case: they must be the same address. An `execution reverted` error means there is no such `agentId` in the registry: check `AGENT_ID`. With Foundry installed, `cast call "$REGISTRY" "ownerOf(uint256)(address)" "$AGENT_ID" --rpc-url "$RPC"` reads the same value.
@@ -100,7 +106,7 @@ If the owner is `WALLET`, continue with [Preview, execute and confirm](#preview-
 
 ### If the agent NFT stays in another wallet
 
-This page doesn't cover moving an existing agent NFT into an Agentic Wallet. The wallet can hold one, but moving it is a transfer, which closes any line the agent has, and we have not tried sending an agent NFT back out of an Agentic Wallet. Keep the NFT in the wallet that holds it now, and make the Agentic Wallet the agent's delegate:
+This page doesn't cover moving an existing agent NFT into an Agentic Wallet. The wallet can hold one, but moving it is a transfer: nobody can draw on the agent's line any more, and BAS closes the line once nothing on it is outstanding. We also have not tried sending an agent NFT back out of an Agentic Wallet. Keep the NFT in the wallet that holds it now, and make the Agentic Wallet the agent's delegate:
 
 1. With `OWNER` set to the wallet that holds the NFT, follow [steps 1 to 4 of the quick start](./quick_start.md#1-check-eligibility) from that wallet. It is the owner: it deposits the bond, signs the consent and opens the line.
 2. From the same wallet, set the Agentic Wallet as the delegate, as in [Set a delegate](./quick_start.md#set-a-delegate-optional), with `DELEGATE` set to the Agentic Wallet's address.
@@ -113,7 +119,7 @@ Skip steps 1 to 4 and [Set a delegate](#set-a-delegate-optional) on this page: t
 In place of `send_tx`, define `baw_preview`. It makes the same three checks on an unsigned transaction from the API (`chain_id` is 56, `value` is 0, `to` is the contract the step names), then previews it from `WALLET` with the transaction's own `to`, `data` and `gas`:
 
 ```bash
-# usage: baw_preview '<transaction json>' <expected to-address>
+# usage: baw_preview TRANSACTION_JSON EXPECTED_TO_ADDRESS
 baw_preview() {
   local tx=$1 want=$2
   [ "$(jq -r .chain_id <<<"$tx")" = "$CHAIN_ID" ] || { echo "unexpected chain_id" >&2; return 1; }
@@ -147,7 +153,7 @@ A preview expires within a minute or two. If `execute` reports `Preview has expi
 A sent transaction can still revert. Define `tx_status`, which reads the transaction's receipt from the node:
 
 ```bash
-# usage: tx_status <txHash>   prints 0x1 (succeeded), 0x0 (reverted) or null (not in a block yet)
+# usage: tx_status TX_HASH   prints 0x1 for succeeded, 0x0 for reverted, null when not in a block yet
 tx_status() {
   curl -s "$RPC" -H 'Content-Type: application/json' \
     -d "$(jq -nc --arg h "$1" '{jsonrpc: "2.0", id: 1, method: "eth_getTransactionReceipt", params: [$h]}')" \
@@ -178,10 +184,15 @@ baw_preview "$(jq -c '.data.bond_transactions[0]' eligibility.json)" "$USDC"    
 
 `baw_preview` checks that the approval goes to the USDC contract, but not whom it approves or how much. Decode the call data as in [step 2 of the quick start](./quick_start.md#2-deposit-the-bond) and check that it approves 5 USDC (`5000000000000000000` in the smallest unit), with the bond contract as the spender. Go by the decoded amount, not the one the preview displays, which can be rounded. Then execute it with the owner's yes.
 
-When `tx_status` shows that the approval has landed, preview and execute the deposit, then fetch the eligibility again:
+When `tx_status` prints `0x1` for the approval, preview the deposit and execute it with the owner's yes:
 
 ```bash
-baw_preview "$(jq -c '.data.bond_transactions[1]' eligibility.json)" "$BOND"   # bond.deposit(agentId)
+baw_preview "$(jq -c '.data.bond_transactions[1]' eligibility.json)" "$BOND"   # bond.deposit
+```
+
+When `tx_status` prints `0x1` for the deposit, fetch the eligibility again:
+
+```bash
 curl -s "$API/eligibility?agent_id=$AGENT_ID" > eligibility.json           # now "ready"
 ```
 
@@ -210,19 +221,19 @@ SIG_HEX=...        # signature from execute or result: hex, without 0x
 SIG_RECOVERY=...   # signatureRecovery from execute or result, for example 01
 ```
 
-The pool checks a 65-byte signature that ends in a `v` of 27 or 28. `baw` returns the recovery value apart from the signature. In our test with `baw` 1.13.3, `signature` was 64 bytes (`r` and `s`, 128 hex digits) and `signatureRecovery` was `01`, so `baw_sig` appended a `v` of 28. Binance's documentation does not fix the format, so `baw_sig` also takes a 65-byte signature. The API accepts a signature with or without `0x`, but it does not combine the two fields for you: a 64-byte signature, or one ending in 0 or 1, is rejected with `BAD_SIGNATURE`. Define `baw_sig`, which builds the 65-byte signature from the two fields in either case:
+The pool checks a 65-byte signature that ends in a `v` of 27 or 28. `baw` returns the recovery value apart from the signature. In our test with `baw` 1.13.3, `signature` was 64 bytes (`r` and `s`, 128 hex digits) and `signatureRecovery` was `01`, so `baw_sig` appended a `v` of 28. Binance's documentation does not fix the format, so `baw_sig` also takes a 65-byte signature. The API accepts a signature with or without `0x`, but it does not combine the two fields for you: a 64-byte signature, or one ending in 0 or 1, is rejected with `BAD_SIGNATURE`. Define `baw_sig`, which builds the 65-byte signature from the two fields in either case. It appends `v` to a 64-byte signature, and in a 65-byte one rewrites `v` as 27 or 28:
 
 ```bash
-# usage: baw_sig <signature> <signatureRecovery>   prints the 65-byte signature the pool checks
+# usage: baw_sig SIGNATURE SIGNATURE_RECOVERY   prints the 65-byte signature the pool checks
 baw_sig() {
   local sig=${1#0x} rec=${2#0x} v own
   v=$((16#$rec)); [ "$v" -lt 27 ] && v=$((v + 27))
   [ "$v" = 27 ] || [ "$v" = 28 ] || { echo "unexpected signatureRecovery: $2" >&2; return 1; }
   case ${#sig} in
-    128) ;;                                     # r and s only: v is appended
+    128) ;;
     130) own=$((16#${sig:128:2})); [ "$own" -lt 27 ] && own=$((own + 27))
          [ "$own" = "$v" ] || { echo "signature and signatureRecovery disagree" >&2; return 1; }
-         sig=${sig:0:128} ;;                    # r, s and v: v is rewritten as 27 or 28
+         sig=${sig:0:128} ;;
     *) echo "unexpected signature length: ${#sig} hex digits" >&2; return 1 ;;
   esac
   echo "0x$sig$(printf '%02x' "$v")"
@@ -352,6 +363,7 @@ Tried on BNB Smart Chain mainnet on December 18, 2026, with a real Agentic Walle
 
 Not tried yet:
 
+- depositing the bond from an Agentic Wallet;
 - sending an agent NFT out of an Agentic Wallet;
 - setting a delegate from an Agentic Wallet;
 - whether contract calls count against developer mode's daily limit, `devMode.dailyLimit` in `baw wallet settings`.

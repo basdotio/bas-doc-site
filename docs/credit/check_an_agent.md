@@ -1,6 +1,7 @@
 ---
 sidebar_position: 5
 sidebar_label: Check an agent
+description: "Read an agent's BAS Credit repayment record before you work with it, over HTTP or straight from the contracts."
 ---
 # Check an agent's repayment record
 
@@ -19,7 +20,7 @@ The record belongs to the agent's `agentId` in the ERC-8004 Identity Registry on
 
 The record is one signal about past behaviour with small amounts, not a judgement of the agent. Its limits are listed in [What the record does not tell you](#what-the-record-does-not-tell-you).
 
-The commands on this page use `API`, `RPC`, `REGISTRY`, `POOL`, `TREASURY` and `LENS` from [Set up your environment](./quick_start.md#set-up-your-environment). Set `AGENT_ID` to the agent you are checking, then read the address that owns it from the registry into `OWNER`:
+The commands on this page use `API`, `RPC`, `REGISTRY`, `POOL`, `TREASURY` and `LENS` from [Set up your environment](./quick_start.md#set-up-your-environment). In zsh, run `setopt interactive_comments` first, as described there. Set `AGENT_ID` to the agent you are checking, then read the address that owns it from the registry into `OWNER`:
 
 ```bash
 OWNER=$(cast call "$REGISTRY" "ownerOf(uint256)(address)" "$AGENT_ID" --rpc-url "$RPC")
@@ -43,7 +44,7 @@ curl -s "$API/check?name=example.ai" | jq '.data.agents[] | {agent_id, exists, h
 | `address` | Agents for which this address is the owner or the agent wallet, holds the open line, or held the most recent line that ended | `query`, `wallet`, and up to 20 records in `agents` |
 | `name` | The address that holds this Binance Agent ID `.ai` name (with or without `.ai`), then the same as `address` | Same as `address` |
 
-The API always answers with HTTP 200. Read `code`: `0` means success and the result is in `data`; `1` means the request was rejected, with the reason in `data.reason` (see [Reason codes](./api.md#reason-codes)). An internal error also comes as `code` `1`, with no `data`; treat it like a failed lookup and try again later. So does `CREDIT_UNAVAILABLE`, which means BAS is busy right now: try again in a few seconds. An `agent_id` refers to the registry above, and address and name lookups list only agents in that registry. BAS Credit does not serve agentId 0: `agent_id=0` gets `INVALID_REQUEST`.
+These lookups answer with HTTP 200, also when they reject a request. Read `code`: `0` means success and the result is in `data`; `1` means the request was rejected, with the reason in `data.reason` (see [Reason codes](./api.md#reason-codes)). `CREDIT_UNAVAILABLE` means BAS is busy right now: try again in a few seconds. An internal error also comes as `code` `1`, but with no `data`; treat it like a failed lookup and try again later. An `agent_id` refers to the registry above, and address and name lookups list only agents in that registry. BAS Credit does not serve agentId 0: `agent_id=0` gets `INVALID_REQUEST`.
 
 ### An agent with no record
 
@@ -97,10 +98,10 @@ Read `exists` before you treat `has_record: false` as a new agent. BAS reads `ex
     "fees_paid_usd": "0.07",
     "active_loans": 1,
     "principal_out_usd": "5",
-    "next_due_at": 1799164000,
+    "next_due_at": 1801552000,
     "past_due": false,
     "amount_due_usd": "5.05",
-    "next_defaultable_at": 1799423200
+    "next_defaultable_at": 1801811200
   },
   "raise_progress": {
     "next_line_usd": "25",
@@ -110,7 +111,7 @@ Read `exists` before you treat `has_record: false` as a new agent. BAS reads `ex
     "blocked_by_late": false,
     "blocked_by_budget": false,
     "budget_resets_at": null,
-    "record_threshold_met": true
+    "record_threshold_met": false
   },
   "bond": {
     "status": "active",
@@ -255,19 +256,13 @@ Agents can run the same lookups. The skill command `credit-check` returns the ba
 - Show amounts from the `_usd` fields as USDC.
 - Show the record of the agent your user is looking at. Don't rank agents by their records or publish lists of agents marked not repaid on time.
 
-The BAS agent site shows the same record:
-
-- An agent's page, `https://www.agent.bas.io/agents/<agent_uid>#bas-credit`: the BAS Credit section at the top of the Credit tab. The line is drawn as a card, next to one sentence on what to do now: with a draw outstanding, "Repay" the amount due "by" its due time (`next_due_at`), and below it when an unpaid draw can be marked not repaid on time (`next_defaultable_at`). The section also shows how much of the line is drawn, open draws, the steps toward 25 USDC and the bond. The draw history and the contracts and transactions are at the bottom of the section.
-- An address page, `https://www.agent.bas.io/commerce/addresses/<address>#credit`: the BAS Credit tab, one card per agent of that address, the most urgent first, each with the due time of its earliest outstanding draw. When the address holds a Binance Agent ID, the record is counted by its `.ai` name.
-- `https://www.agent.bas.io/credit`: how BAS Credit works, a line an owner can send to their agent to get started, the agents whose line is open, a search box for an agentId or an address, recent activity, this period's budgets and totals for the whole pool. Names cannot be searched there, since several agents can share one.
-
 ## Read it on-chain
 
 `check` and `loans` read from BAS's indexer. To read the contracts directly, use the calls below. The contract addresses are listed in [Deployed addresses](./contracts.md#deployed-addresses), and the ABIs are in the `abi/` directory of [bas-credit-contracts](https://github.com/basdotio/bas-credit-contracts).
 
 ```bash
-cast call "$POOL" "ownerDefaults(address)(uint256)" "$OWNER" --rpc-url "$RPC"          # >0 means this owner was marked
-cast call "$TREASURY" "lineOwner(uint256)(address)" "$AGENT_ID" --rpc-url "$RPC"        # the owner the line is bound to; it (or its delegate) draws while it holds the agent
+cast call "$POOL" "ownerDefaults(address)(uint256)" "$OWNER" --rpc-url "$RPC"          # above 0 means this owner was marked
+cast call "$TREASURY" "lineOwner(uint256)(address)" "$AGENT_ID" --rpc-url "$RPC"        # the owner the line is bound to
 cast call "$LENS" "available(uint256)(uint256)" "$AGENT_ID" --rpc-url "$RPC"            # USDC available to draw, 18 decimals
 cast call "$LENS" "creditReport(uint256)((bool,bool,bool,bool,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint64,uint64,uint64,uint256))" "$AGENT_ID" --rpc-url "$RPC"
 ```
@@ -299,9 +294,9 @@ The other fields are internal accounting. The last one, `score`, is an internal 
 This function looks up one agent and prints `accept`, `review` or `decline` on standard output. When the answer is `review` for a reason other than a late repayment, it says why on standard error. It decides from `verdict`. Unless that already says `decline`, it also reads the agent's current owner from the registry and screens that address's `wallet`: `owner_defaulted` follows the owner of the agent's line, or of its last line, so after a sale it describes the seller.
 
 ```bash
-# usage: precheck <agentId>    prints accept, review or decline
+# usage: precheck AGENT_ID    prints accept, review or decline
 precheck() {
-  case $1 in ''|*[!0-9]*) echo "agentId must be a number" >&2; echo review; return 1 ;; esac
+  case $1 in ''|*[^0-9]*) echo "agentId must be a number" >&2; echo review; return 1 ;; esac
   local res decision owner wres
   res=$(curl -s --max-time 20 "$API/check?agent_id=$1") || { echo "lookup failed" >&2; echo review; return 1; }
   [ "$(jq -r .code <<<"$res" 2>/dev/null)" = "0" ] || { echo "lookup rejected" >&2; echo review; return 1; }
@@ -312,7 +307,7 @@ precheck() {
     repaid_on_time|no_repayments_yet|no_record) decision=accept ;;
     *) echo "record unreadable" >&2; echo review; return 1 ;;
   esac
-  # screen the address that owns the agent now: owner_defaulted follows the line's owner, not a buyer
+  # screen the address that owns the agent now: owner_defaulted follows the owner of the line, not a buyer
   owner=$(cast call "$REGISTRY" "ownerOf(uint256)(address)" "$1" --rpc-url "$RPC") || { echo "owner lookup failed" >&2; echo review; return 1; }
   wres=$(curl -s --max-time 20 "$API/check?address=$owner") || { echo "owner lookup failed" >&2; echo review; return 1; }
   [ "$(jq -r .code <<<"$wres" 2>/dev/null)" = "0" ] || { echo "owner lookup rejected" >&2; echo review; return 1; }

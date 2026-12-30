@@ -1,6 +1,7 @@
 ---
 sidebar_position: 3
 sidebar_label: Quick start
+description: "Open a 5 USDC credit line for your ERC-8004 agent, draw on it and repay it, step by step with cast, curl and jq."
 ---
 # Open your first credit line
 
@@ -49,22 +50,30 @@ If the owner is a Binance Agentic Wallet, follow [Use a Binance Agentic Wallet](
 
 Run every step in the same shell. The steps share these variables and the JSON files they write to the current directory.
 
+If your shell is zsh, the default on macOS, run this on its own first, so that the `#` notes in the commands you paste are read as comments. In bash, skip it.
+
+```bash
+setopt interactive_comments
+```
+
+Then set the variables:
+
 ```bash
 export CHAIN_ID=56
 export RPC=https://bsc-dataseed.bnbchain.org
 export API=https://www.agent.bas.io/agent/api/credit
-export REGISTRY=0x8004A169FB4a3325136EB29fA0ceB6D2e539a432   # ERC-8004 Identity Registry
-export USDC=0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d       # USDC, 18 decimals
-export POOL=0x1DE1b539c6503113F5DdAB5E25F80DED9E77D4B5       # CreditPool (proxy)
-export TREASURY=0x5b9535D343DD2EaAFc904e8b025358aaCc951Ccb   # TreasurySponsor (proxy)
-export BOND=0x8b2564522561c24B754d963C080dA18fff3E067a       # InviteBond
-export LENS=0x30cF25bd3E845A0C5A634aFcEEef6b44fB80eD23       # CreditLens
-export OWNER=0x...       # the address that owns your agent NFT
-export ACCOUNT=owner     # the Foundry keystore that holds OWNER's key
-export AGENT_ID=...      # your agentId in the registry
+export REGISTRY=0x8004A169FB4a3325136EB29fA0ceB6D2e539a432
+export USDC=0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d
+export POOL=0x1DE1b539c6503113F5DdAB5E25F80DED9E77D4B5
+export TREASURY=0x5b9535D343DD2EaAFc904e8b025358aaCc951Ccb
+export BOND=0x8b2564522561c24B754d963C080dA18fff3E067a
+export LENS=0x30cF25bd3E845A0C5A634aFcEEef6b44fB80eD23
+export OWNER=0x...
+export ACCOUNT=owner
+export AGENT_ID=...
 ```
 
-The contract addresses are the ones listed in [Deployed addresses](./contracts.md#deployed-addresses). Set `OWNER` to the address that owns your agent and `AGENT_ID` to its `agentId`.
+`REGISTRY` is the ERC-8004 Identity Registry, `USDC` is the token, with 18 decimals, and `POOL`, `TREASURY`, `BOND` and `LENS` are the BAS Credit contracts, at the addresses listed in [Deployed addresses](./contracts.md#deployed-addresses). Set `OWNER` to the address that owns your agent and `AGENT_ID` to its `agentId`. `ACCOUNT` is the name of the Foundry keystore that holds the owner's key; you create it next.
 
 Import the owner's key into a Foundry keystore. `cast` prompts for the key and a password, so the key never appears on the command line or in your shell history:
 
@@ -78,7 +87,7 @@ cast wallet address --account owner   # must print $OWNER
 Then define `send_tx`. It sends an unsigned transaction from the API with the API's gas limit, but first checks three fields: `chain_id` must be 56, `value` must be 0 so that no BNB moves, and `to` must be the contract the step names. These checks stop a wrong or tampered response from sending your transaction to another chain or contract. They don't check what the call does: for an approval, the spender and the amount are inside `data`, so steps 2 and 6 decode them before you send.
 
 ```bash
-# usage: send_tx '<transaction json>' <expected to-address>
+# usage: send_tx TRANSACTION_JSON EXPECTED_TO_ADDRESS
 send_tx() {
   local tx=$1 want=$2
   [ "$(jq -r .chain_id <<<"$tx")" = "$CHAIN_ID" ] || { echo "unexpected chain_id" >&2; return 1; }
@@ -91,7 +100,7 @@ send_tx() {
 
 `cast send` waits for the receipt and prints it. A transaction went through when the receipt shows `status` `1 (success)`.
 
-When the API rejects a request, `code` is 1 and there is no transaction to send, so `send_tx` stops with `unexpected chain_id`. Each step's `jq` line prints `code` and `reason`: read them before you send, and look the reason up in [Reason codes](./api.md#reason-codes).
+When the API rejects a request, `code` is 1 and there is usually no transaction to send (`INVITE_PENDING` in step 4 can carry one), so `send_tx` stops with `unexpected chain_id`. Each step's `jq` line prints `code` and `reason`: read them before you send, and look the reason up in [Reason codes](./api.md#reason-codes).
 
 ## 1. Check eligibility
 
@@ -130,7 +139,7 @@ Go by `status`: `need_bond` means the bond is needed. The response also has a `m
 
 Common rejections:
 
-- `ALREADY_LINED`: the agent already has a line. Go to [step 5](#5-draw-on-the-line).
+- `ALREADY_LINED`: the agent already has a line. If it is yours, go to [step 5](#5-draw-on-the-line). If you have just taken over the agent, the line is the previous owner's: BAS closes it once no draw on it is outstanding. Check again after that.
 - `OWNER_HAS_LINE`: the owner already has another line or an unused invitation. An owner has one at a time.
 - `EPOCH_FULL`: this week's budget has no room for this line. `jq '.data.retry_at' eligibility.json` gives the time to try again.
 - `LINE_OPENED_THIS_EPOCH`: you already opened a line for this agent in the current weekly budget period, and it has since closed. An owner opens a line for the same agent once per period; `retry_at` is when the next one starts.
@@ -153,11 +162,11 @@ The response carries two unsigned transactions: an approval of exactly 5 USDC to
 cast decode-calldata "approve(address,uint256)" "$(jq -r '.data.bond_transactions[0].data' eligibility.json)"
 ```
 
-It must print the bond contract, `$BOND`, and then `5000000000000000000`, which is 5 USDC. If it prints anything else, stop. Otherwise send the two transactions in order and fetch the eligibility again:
+It must print the bond contract, `$BOND`, and then `5000000000000000000`, which is 5 USDC. `cast` may add a short form in brackets after a number, such as `[5e18]`. If it prints anything else, stop. Otherwise send the two transactions in order and fetch the eligibility again:
 
 ```bash
 send_tx "$(jq -c '.data.bond_transactions[0]' eligibility.json)" "$USDC"      # approve 5 USDC to the bond contract
-send_tx "$(jq -c '.data.bond_transactions[1]' eligibility.json)" "$BOND"   # bond.deposit(agentId)
+send_tx "$(jq -c '.data.bond_transactions[1]' eligibility.json)" "$BOND"   # bond.deposit
 curl -s "$API/eligibility?agent_id=$AGENT_ID" > eligibility.json           # now "ready"
 ```
 
@@ -312,7 +321,7 @@ curl -s "$API/loans?agent_id=$AGENT_ID&status=active" | jq '.data.items[] | {loa
 
 The API checks the draw before it quotes and returns a reason code instead of a transaction that would revert:
 
-- `NO_LINE` or `OWNER_CHANGED`: there is no line, or the agent NFT changed hands since the line opened. Apply again from step 1.
+- `NO_LINE` or `OWNER_CHANGED`: there is no line, or the agent NFT changed hands since the line opened. After a change of owner, BAS first closes the previous owner's line, once no draw on it is outstanding. Then apply from step 1.
 - `LINE_FROZEN`: the line is frozen.
 - `BOND_MISSING`: the bond for this line is missing, or a previous owner's bond is still held.
 - `LOAN_SIZE_OUT_OF_RANGE`, `TERM_OUT_OF_RANGE` or `INSUFFICIENT_CAPACITY`: each draw is 5 to 25 USDC for 1 to 30 whole days, within what is available. A 5 USDC line allows one 5 USDC draw at a time.
@@ -386,7 +395,7 @@ cast decode-calldata "approve(address,uint256)" "$(jq -r '.data.transactions[0].
 jq -r '.data.due' repay.json
 ```
 
-The first command must print the pool, `$POOL`, and then the same number as the second command, which is the amount due in the smallest unit. If it prints anything else, stop. Otherwise send the approval, then the repayment:
+The first command must print the pool, `$POOL`, and then the same number as the second command, which is the amount due in the smallest unit; `cast` may add a short form in brackets after it. If it prints anything else, stop. Otherwise send the approval, then the repayment:
 
 ```bash
 send_tx "$(jq -c '.data.transactions[0]' repay.json)" "$USDC"      # approve exactly the amount due
@@ -395,7 +404,7 @@ send_tx "$(jq -c '.data.transactions[1]' repay.json)" "$POOL"   # pool.repay
 
 The repayment's gas limit from the API is 450,000. It is 800,000 when the line is frozen or the agent has been marked, because that repayment also notifies the treasury. `LOAN_NOT_FOUND` or `LOAN_NOT_ACTIVE` means there is no such draw, or it is already repaid or marked.
 
-Each qualifying repayment counts toward a raise from 5 USDC to 25 USDC. The BAS keeper raises the line on its own once the owner who holds it has 3 qualifying repayments of their own on this agent, 14 days have passed since that owner's first line for it, none of that owner's repayments on it was late, no draw is past its due time, and this week's raise budget has room. A new owner of the agent starts from zero. See [Qualifying repayments and raises](./concepts.md#qualifying-repayments-and-raises).
+Each qualifying repayment counts toward a raise from 5 USDC to 25 USDC. The BAS keeper raises the line on its own once the owner who holds it has 3 qualifying repayments of their own on this agent, 14 days have passed since that owner's first line for it, none of that owner's repayments on it was late, no draw is past its due time, this week's raise budget has room, and the treasury has enough idle stake. A new owner of the agent starts from zero. See [Qualifying repayments and raises](./concepts.md#qualifying-repayments-and-raises).
 
 ## 7. Check the record
 
@@ -446,7 +455,7 @@ The name lookup lists the agents linked to the address that holds that Agent ID:
 {
   "agent_id": "12345",
   "has_record": true,
-  "defaulted": false
+  "verdict": "repaid_on_time"
 }
 ```
 
@@ -521,7 +530,7 @@ Common reverts when you send a transaction:
 | `EpochCapReached` | This week's budget ran out after the API checked it, for example because other lines opened at the same time | Run step 1 again. If it answers `EPOCH_FULL`, try again after `retry_at` |
 | `FeeTooHigh` | The fee rose above the quote | Get a new quote (step 5) |
 | `InvalidParams` | The draw's `to` is the pool contract itself. The API refuses such a quote with `INVALID_REQUEST`, so this only happens with a transaction built some other way | Get a new quote (step 5) with another `to` |
-| `BorrowBlockedByBacker` | The agent NFT changed hands since the line opened, or the bond is missing | Check the record (step 7) and apply again from step 1 |
+| `BorrowBlockedByBacker` | The agent NFT changed hands since the line opened, or the bond is missing | Check the record (step 7). After a change of owner, BAS first closes the previous owner's line, once no draw on it is outstanding; then apply from step 1. If the bond is missing, deposit it again |
 | `NotController` | The sender of a draw or of `leave` is neither the agent's owner nor its current delegate | Send it from the owner, or from the delegate (see [Set a delegate](#set-a-delegate-optional)) |
 | `NotOwnerOf` | The sender of `setDelegate` is not the agent's owner | Send it from the owner |
 | `Paused` | The pool is paused | Opening lines, raising and drawing stop while paused. Repaying, leaving and bond actions still work. Try later |
@@ -537,7 +546,7 @@ cast call --from "$OWNER" "$(jq -r .to <<<"$tx")" --data "$(jq -r .data <<<"$tx"
 
 A call runs against the current state of the chain and sends nothing. Set `--from` to the address that will send the transaction. If it would revert, `cast` prints the error or its selector; look it up in the table above. For a pair of transactions, such as an approval and a repayment, simulate the second one only after the first has landed.
 
-If `send_tx` prints `unexpected chain_id`, `unexpected value` or `unexpected to`, it did not send anything. The most common cause is that the API rejected the request: when `code` is 1 there is no transaction to send. Check the step's `jq` output and look up `reason` in [Reason codes](./api.md#reason-codes). If `code` is 0, check that the contract variables hold the [published addresses](./contracts.md#deployed-addresses), then run the step again. Don't send a transaction that fails these checks.
+If `send_tx` prints `unexpected chain_id`, `unexpected value` or `unexpected to`, it did not send anything. The most common cause is that the API rejected the request: when `code` is 1 there is usually no transaction to send. Check the step's `jq` output and look up `reason` in [Reason codes](./api.md#reason-codes). If `code` is 0, check that the contract variables hold the [published addresses](./contracts.md#deployed-addresses), then run the step again. Don't send a transaction that fails these checks.
 
 If `cast` reports `nonce too low` right after another transaction, the RPC node has not caught up with your previous transaction yet. This happens with public RPC endpoints that balance requests across several nodes, most often between the two transactions of the bond (step 2) or of the repayment (step 6). Nothing was sent. Wait a few seconds and run the same `send_tx` line again. Don't move on to the next step until the one before it shows `status 1 (success)`.
 

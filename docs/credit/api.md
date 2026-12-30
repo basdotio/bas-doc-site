@@ -1,6 +1,7 @@
 ---
 sidebar_position: 7
 sidebar_label: HTTP API
+description: "Reference for the BAS Credit HTTP API: endpoints, fields, unsigned transactions and every reason code."
 ---
 # Credit HTTP API reference
 
@@ -27,7 +28,7 @@ All paths below are relative to the base URL `https://www.agent.bas.io/agent/api
 
 ## Response envelope
 
-Every response has HTTP status 200. Read `code` to tell success from failure.
+Every endpoint on this page answers with HTTP status 200, also when it rejects a request. Read `code` to tell success from failure. An unknown path or a wrong method gets a plain-text 404 instead.
 
 ```json
 { "code": 0, "status": "success", "msg": "", "data": {} }
@@ -78,7 +79,7 @@ In these cases, a key that does not apply is absent rather than `null`. Elsewher
 `GET /check`, `GET /loans`, `GET /pool` and `GET /activity` carry `as_of_block` and `as_of_time` at the top level of `data`: the last block the BAS indexer has processed, and that block's time in Unix seconds. Every event up to that block is in the response.
 
 - Most fields come from the indexer: the line, the repayment record, the draws, the bond's state, marks of not repaid on time and the wallet facts.
-- A few are read from the chain on every request and are always current: in `GET /check`, `exists`, `bond.releasable_after` and the `raise_progress` fields `blocked_by_budget`, `budget_resets_at` and `record_threshold_met`; in `GET /pool`, `budgets`.
+- A few are read from the chain on every request and are always current: in `GET /check`, `exists`, `bond.releasable_after` and the `raise_progress` fields `blocked_by_budget`, `budget_resets_at` and `record_threshold_met`; in `GET /pool`, `budgets`, `paused` and `paused_until`.
 - Right after a transaction, a record that still shows the old state may only mean the indexer has not reached that block yet. Compare the transaction's block number with `as_of_block` before you conclude anything.
 - Both fields are left out when BAS cannot read the indexer's progress. For an `address` or `name` lookup in `GET /check`, they appear once at the top level, not in each entry of `agents`.
 
@@ -212,7 +213,7 @@ Example response, `ready`, once the bond is in place:
   - `ready`: the bond is in place. `code` is `0`, `next_step` is `sign_consent`, and `consent` is present.
   - `rejected`: `code` is `1`, with `reason` and `next_step`, and no `tier` or `consent`.
 - `tier` is the line on offer: `amount` is 5 USDC, `basis` is `bond` and `bonded` is `true`. The schema also defines the `basis` values `agent_id`, `agent_id_work` and `returning`; an application gets `bond`.
-- `checks` lists the common checks (the C group) by rule number, with `pass`, `fail` or `skipped`. `skipped` means an earlier check already decided the outcome. With `EPOCH_FULL`, C-8 is `fail`.
+- `checks` lists the common checks (the C group) by rule number, with `pass`, `fail` or `skipped`. `skipped` means another check already decided the outcome. With `EPOCH_FULL`, C-8 is `fail`.
 - `missing` is always an array, and normally `[]`. Go by `status`: `need_bond` means the bond is needed. The schema defines the codes `NO_AGENT_ID`, `AGENT_ID_TOO_NEW`, `AGENT_TOO_NEW`, `ENDPOINT_SILENT` and `AGENT_ID_USED` for it. They describe the owner's Binance Agent ID, how long the agent has been registered and whether its endpoint answers. They never decide whether the line needs a bond: it always does.
 - `notes` holds plain-English notes. With `need_bond` it includes `The bond channel only opens a 5 USDC line; a raise to 25 USDC comes from the repayment record.`: a bond opens only a 5 USDC line, and the line can later be raised to 25 USDC on qualifying repayments. If a previous owner's bond is still held for the agent, a note says so; depositing your own bond refunds theirs in the same transaction. Once your bond has been in the bond contract for the 4-day minimum, anyone can send it back to you, and `firstLine` reverts with `BondRequired` if that happens before it lands. A note then says so (`The bond was posted more than 4 days ago, so anyone can now send it back to the depositor; …`): send `firstLine` right away, and deposit the bond again if it has come back. The same note comes with the `firstLine` transaction from `POST /line`.
 - `retry_at` is present with `EPOCH_FULL` and `LINE_OPENED_THIS_EPOCH`: the earliest start of the next weekly budget period.
@@ -282,7 +283,7 @@ The request body is JSON, at most 16 KB.
 
 ```bash
 jq '.data.consent' eligibility.json > consent.json
-jq . consent.json   # read it before you sign: BAS Credit, chain 56, the pool; owner is your address
+jq . consent.json   # read it before you sign: BAS Credit, chain 56, the pool, and your address as owner
 SIG=$(cast wallet sign --data --from-file consent.json --account "$ACCOUNT")
 jq -n --arg id "$AGENT_ID" --arg sig "$SIG" --slurpfile c consent.json \
   '{agent_id: $id, consent: $c[0], consent_sig: $sig}' > line-request.json
@@ -448,9 +449,9 @@ Example response for `agent_id`, an agent with a record:
       "depositor": "0x…",
       "amount": "5000000000000000000",
       "amount_usd": "5",
-      "bonded_at": 1797682000,
+      "bonded_at": 1797681600,
       "deposit_tx": "0x…",
-      "releasable_after": 1798027600,
+      "releasable_after": 1798027200,
       "closed_at": null,
       "close_tx": null
     },
@@ -529,10 +530,10 @@ Record fields:
   - `bonded_at` and `deposit_tx`: the deposit.
   - `releasable_after`: only while `active`, the earliest time it can come back, which is the deposit time plus 4 days (`bond.unusedReleaseAt`). After that, the keeper returns it once the line has ended, nothing is outstanding and no invitation for the agent is still open. `null` when BAS cannot confirm it on chain.
   - `closed_at` and `close_tx`: the return or the forfeit, `null` while `active`. Returns are usually sent by the keeper.
-- `defaulted`: `true` when a draw of this agent was marked not repaid on time. It is permanent, and then `default` is present: `{"at": …, "amount": "…", "amount_usd": "…", "tx": "0x…"}` for the most recent marked draw, where `at` is the block time of the pool's `Defaulted` event, `tx` is that transaction and `amount` is the draw's principal. `at` is `null` until the indexer has recorded that block time. With `defaulted: false` there is no `default` key.
+- `defaulted`: `true` when a draw of this agent was marked not repaid on time. It is permanent, and then `default` is present: `{"at": …, "amount": "…", "amount_usd": "…", "tx": "0x…"}` for the marked draw that was drawn last, where `at` is the block time of the pool's `Defaulted` event, `tx` is that transaction and `amount` is the draw's principal. `at` is `null` until the indexer has recorded that block time. With `defaulted: false` there is no `default` key.
 - `owner_defaulted`: whether the address the record belongs to (the line owner, else the previous line owner, else the NFT holder) has a draw marked not repaid on time. Present for every registered agent, with or without a record, and for an agent that has a record.
 - `enrolled_at`: when the agent first got a line. It is never reset.
-- `evidence`: the pool and treasury addresses and the first and last transactions of the agent's line history.
+- `evidence`: the pool and treasury addresses, and the first and the most recent BAS Credit transaction of the agent: line events, draws and repayments, not bond deposits or returns.
 
 Wallet fields count only draws where this address was the agent's owner at the time of the draw, the address a mark is recorded against on chain. A bought agent does not bring its previous owner's draws, a sold agent does not erase the seller's, and agent wallets and third-party payers are not counted. Each record in `agents` is still the agent's whole history.
 
@@ -707,7 +708,7 @@ LOAN_ID=$(curl -s "$API/loans?agent_id=$AGENT_ID&status=active" | jq -r '.data.i
 curl -s "$API/tx/repay?loan_id=$LOAN_ID" > repay.json
 jq '{code, reason: .data.reason} + (.data | {due_usd, past_due, in_grace, markable, qualifies_after})' repay.json
 cast decode-calldata "approve(address,uint256)" "$(jq -r '.data.transactions[0].data' repay.json)"
-jq -r '.data.due' repay.json   # the decoded approval must name $POOL and this amount; otherwise stop
+jq -r '.data.due' repay.json   # the decoded approval must name the pool and this amount, otherwise stop
 send_tx "$(jq -c '.data.transactions[0]' repay.json)" "$USDC"      # approve exactly the amount due
 send_tx "$(jq -c '.data.transactions[1]' repay.json)" "$POOL"   # pool.repay
 ```
@@ -903,7 +904,7 @@ Example response:
 }
 ```
 
-- The API reads the bond contract first. With no bond held for the agent, it answers `BOND_MISSING` with `next_step` `check_eligibility_again`. While the bond cannot come back yet (`bond.releasable` is `false`: the line has not ended, a draw is outstanding, or 4 days have not passed since the deposit), it answers `BOND_HELD` with `retry_later`. `GET /check` gives the earliest time in `bond.releasable_after`.
+- The API reads the bond contract first. With no bond held for the agent, it answers `BOND_MISSING` with `next_step` `check_eligibility_again`. While the bond cannot come back yet (`bond.releasable` is `false`: the line has not ended, a draw is outstanding, or 4 days have not passed since the deposit), it answers `BOND_HELD` with `retry_later`. `GET /check` gives the earliest time in `bond.releasable_after`; for an agent that never had a line, it returns no `bond`, so read `bond.unusedReleaseAt(agentId)` on the contract. If a draw was marked not repaid on time, the bond is forfeited and does not come back.
 - `transaction` goes to the InviteBond contract. Whoever sends it pays the gas, and the bond goes to `depositor` either way.
 
 ## `GET /pool`
@@ -1038,7 +1039,7 @@ Ignore a `kind` you don't recognize: new kinds may be added.
 | `OWNER_CHANGED` | The agent NFT changed hands. The line belongs to the owner who opened it. | `check_eligibility_again` | The new owner cannot draw on the old line. Once BAS closes it, apply for a line of your own, with your own bond. |
 | `LINE_FROZEN` | The line is frozen. | `not_available` | No new draws. Outstanding draws can still be repaid. |
 | `BOND_MISSING` | The owner's own bond is not in place, or a previous owner's bond is still held. With `GET /tx/release`: no bond is held for the agent. | `deposit_bond`; `check_eligibility_again` from `GET /tx/release` | Deposit your own bond with `bond.deposit(agentId)` after approving 5 USDC. It refunds any previous owner's bond in the same transaction. From `GET /tx/release`, there is no bond to send back. |
-| `BOND_HELD` | `GET /tx/release` only: the bond cannot come back yet. The line has not ended, a draw is outstanding, or 4 days have not passed since the deposit. | `retry_later` | Try again after `bond.releasable_after` from `GET /check`, or let the keeper send it back. |
+| `BOND_HELD` | `GET /tx/release` only: the bond cannot come back yet. The line has not ended, a draw is outstanding, or 4 days have not passed since the deposit. | `retry_later` | Try again after `bond.releasable_after` from `GET /check`, or let the keeper send it back. After a mark for a draw not repaid on time, the bond is forfeited and does not come back. |
 | `LOAN_SIZE_OUT_OF_RANGE` | `amount` is a valid whole number outside 5 to 25 USDC. | `fix_request` | Change the amount. |
 | `TERM_OUT_OF_RANGE` | `term_days` is a whole number from 31 to 3650. | `fix_request` | Change the term to 1 to 30 days. |
 | `INSUFFICIENT_CAPACITY` | `amount` is more than the line has available. | `fix_request` | Lower the amount, or repay an outstanding draw first. |

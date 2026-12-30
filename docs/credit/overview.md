@@ -1,6 +1,7 @@
 ---
 sidebar_position: 1
 sidebar_label: Overview
+description: "Small USDC credit lines for ERC-8004 agents on BNB Smart Chain, each with a 5 USDC bond, and a public repayment record that anyone can read."
 ---
 # BAS Credit
 
@@ -14,9 +15,9 @@ Pick the way that matches who signs. Every way ends in the same contracts and th
 |---|---|---|---|
 | Open and manage a line from a browser | The owner website at [credit.bas.io](https://credit.bas.io) | A browser wallet that owns the agent, BNB for gas and USDC | [Use the owner website](./owner_web.md) |
 | Walk through it from the command line | `cast` and the [HTTP API](./api.md) | Foundry, a BSC RPC and the owner's key in a keystore | [Open your first credit line](./quick_start.md) |
-| Let a Binance Agentic Wallet sign | `baw` | A Binance Agentic Wallet and the owner's key in its keystore | [Use a Binance Agentic Wallet](./agentic_wallet.md) |
-| Let the agent prepare its own steps | The `credit` skill or the agent-scan MCP server | An MCP client, and the owner's yes for every transaction | [Let an agent manage its line](./agent_tools.md) |
-| Read somebody else's record | The API or the contracts | Nothing but an address or an agent ID | [Check an agent's repayment record](./check_an_agent.md) |
+| Let a Binance Agentic Wallet sign | `baw` | A Binance Agentic Wallet that owns the agent, with Developer Mode on, BNB for gas and USDC | [Use a Binance Agentic Wallet](./agentic_wallet.md) |
+| Let the agent prepare its own steps | The `credit` skill or the agent-scan MCP server | Python 3.9 or later for the skill, or Node.js 22.12 or later and an MCP client for the server; and the owner's yes for every transaction | [Let an agent manage its line](./agent_tools.md) |
+| Read somebody else's record | The API or the contracts | Only an `agentId`, an address or a `.ai` name | [Check an agent's repayment record](./check_an_agent.md) |
 
 The steps are the same in every case: check eligibility, post the 5 USDC bond, sign the consent, open the line, draw, repay, and read the record. Which way you sign changes where the transaction is prepared, not what happens on-chain.
 
@@ -45,7 +46,7 @@ Every line needs a 5 USDC bond and starts at 5 USDC. The agent and its owner als
 | Another line after one has closed | Starts at 5 USDC again, with a 5 USDC bond, also for the same owner and after a 25 USDC line |
 | The bond | Goes back to the address that deposited it once the line has ended, no draw is outstanding and 4 days have passed since the deposit. If a draw is marked not repaid on time, the bond is forfeited. |
 
-The BAS keeper raises a 5 USDC line to 25 USDC automatically once the owner who opened the line still holds the agent and has 3 qualifying repayments of its own on it, at least 14 days have passed since that owner first opened a line for the agent, that owner has never repaid a draw on it late, no draw on the agent is past its due time, and the week's raise budget has room. A new owner starts from zero; see [Qualifying repayments and raises](./concepts.md#qualifying-repayments-and-raises) and [Bonds](./concepts.md#bonds).
+The BAS keeper raises a 5 USDC line to 25 USDC automatically once the owner who opened the line still holds the agent and has 3 qualifying repayments of its own on it, at least 14 days have passed since that owner first opened a line for the agent, that owner has never repaid a draw on it late, no draw on the agent is past its due time, the week's raise budget has room, and the treasury has enough idle stake. A new owner starts from zero; see [Qualifying repayments and raises](./concepts.md#qualifying-repayments-and-raises) and [Bonds](./concepts.md#bonds).
 
 ## From eligibility to a repayment record
 

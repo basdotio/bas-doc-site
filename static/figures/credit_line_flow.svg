@@ -78,7 +78,7 @@
     <text class="name" x="104" y="418">Repay</text>
     <text class="sub" x="104" y="438">After qualifies_after and before due_at, in one payment</text>
     <rect class="c-tx" x="620" y="406" width="240" height="34" rx="17" />
-    <text class="chip t-tx" x="740" y="428">One transaction</text>
+    <text class="chip t-tx" x="740" y="428">Two transactions</text>
   </g>
   <path class="arrow" d="M74 452 L74 466 M68 460 L74 467 L80 460" />
 

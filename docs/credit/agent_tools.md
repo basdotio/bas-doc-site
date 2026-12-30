@@ -1,6 +1,7 @@
 ---
 sidebar_position: 6
 sidebar_label: MCP and skill
+description: "Set up the Agent Scan MCP server or the credit skill, so that an agent can prepare BAS Credit transactions for its owner to sign."
 ---
 # Let an agent manage its line
 
@@ -17,14 +18,14 @@ The agent prepares each step and the owner signs it. Before the agent starts, ch
 
 - **A way to sign the consent and send transactions.** Opening a line takes one EIP-712 signature (`eth_signTypedData_v4`), and every step after that is a transaction the owner sends. These docs cover three ways:
   - Foundry's `cast`, with the owner's key in a Foundry keystore on the owner's own machine. It works with any ordinary address (EOA). [Open your first credit line](./quick_start.md) shows each command.
-  - A Binance Agentic Wallet, through its `baw` command line, which needs no Foundry. See [Use a Binance Agentic Wallet](./agentic_wallet.md).
-  - The owner website, where the owner's browser wallet signs the consent and sends each transaction the agent prepares. See [Use the owner website](./owner_web.md).
+  - A Binance Agentic Wallet, through its `baw` command line, which signs and sends without a Foundry keystore. See [Use a Binance Agentic Wallet](./agentic_wallet.md).
+  - The owner website, where the owner's browser wallet signs the consent and sends each transaction. The site prepares the same step itself, so the agent only has to send the owner to that agent's page. See [Use the owner website](./owner_web.md).
 
   With any other wallet, the owner needs one that can sign EIP-712 typed data and send a contract call with the calldata the agent prepares.
 - **An agent the owner owns** in the ERC-8004 Identity Registry on BNB Smart Chain, `0x8004A169FB4a3325136EB29fA0ceB6D2e539a432`.
 - **BNB** for gas in the address that sends each transaction, and **USDC** for the fee, plus 5 USDC for the bond that every line needs.
 
-The agent needs no key and no wallet. Its machine needs Python 3.9 or later and `curl` for the skill, or Node.js 22.12 or later for the MCP server, and network access to `https://www.agent.bas.io`.
+The agent needs no key and no wallet. Its machine needs Python 3.9 or later and `curl` for the skill, or Node.js 22.12 or later, `npm` and `git` for the MCP server, and network access to `https://www.agent.bas.io`.
 
 ## Keys, signing and confirmation
 
@@ -87,7 +88,7 @@ What each value pins:
 | Variable | Value | What it pins |
 |---|---|---|
 | `AGENT_SCAN_API_BASE` | `https://www.agent.bas.io/agent/api` | Required. The BAS public API. If you run your own BAS agent backend, give its root URL instead, such as `http://localhost:8080`: the server recognises a base ending in `/agent/api` as the public API and adjusts the paths it requests. |
-| `AGENT_SCAN_CREDIT_CHAIN_ID` | Not needed | BAS Credit runs on BNB Smart Chain (56) only, and every transaction and consent must be on it. An older `.env` may keep `56`; any other value stops the server from starting. |
+| `AGENT_SCAN_CREDIT_CHAIN_ID` | Not needed | BAS Credit runs on BNB Smart Chain (56) only, and every transaction and consent must be on it. `56` is accepted; any other value stops the server from starting. |
 | `AGENT_SCAN_CREDIT_POOL` | `0x1DE1b539c6503113F5DdAB5E25F80DED9E77D4B5` | CreditPool proxy: target of `borrow`, `repay`, `setDelegate` and `leave`, spender of the repayment approval, and the consent's `verifyingContract`. |
 | `AGENT_SCAN_CREDIT_TREASURY` | `0x5b9535D343DD2EaAFc904e8b025358aaCc951Ccb` | TreasurySponsor proxy: target of `firstLine`. |
 | `AGENT_SCAN_CREDIT_BOND` | `0x8b2564522561c24B754d963C080dA18fff3E067a` | InviteBond: target of `deposit` and spender of the bond approval. |
@@ -161,7 +162,7 @@ claude mcp add --transport http agent-scan http://localhost:8787/mcp
 **Codex.** Codex reads the token from an environment variable you name, not from its config. Set the variable in the environment Codex starts in, then add the server:
 
 ```bash
-export AGENT_SCAN_AUTH_TOKEN=<token>
+export AGENT_SCAN_AUTH_TOKEN="YOUR_TOKEN"
 codex mcp add agent-scan --url http://localhost:8787/mcp --bearer-token-env-var AGENT_SCAN_AUTH_TOKEN
 ```
 
@@ -219,7 +220,7 @@ The seven credit tools, in the order an owner uses them:
 | Tool | Inputs | Returns | Read-only |
 |---|---|---|---|
 | `credit_record` | One of `agent_id`, `address` or `name` (a `.ai` name) | For each agent: `exists`, whether the agentId is registered on the registry the pool uses, with a note when it is not; the line, including `line.owner`, the line holder; the repayment record, including the total due now (`amount_due_usd`), the next due time (`next_due_at`) and the time after which the earliest outstanding draw can be marked not repaid on time (`next_defaultable_at`); each outstanding draw with its `loan_id`; progress toward a higher line, including whether the network's raise budget holds the raise back (`blocked_by_budget`, `null` when BAS could not tell) and when it resets (`budget_resets_at`); `bond`, the agent's latest bond, with its `status` (`active`, `released` or `slashed`) and a `status_label` (`held`, `returned` or `forfeited`), with the earliest return time while held and the return or forfeit transaction; whether any draw was marked not repaid on time; `verdict`, a one-word summary of those facts (see [`GET /check`](./api.md#get-check)); whether the on-chain repayment record meets the threshold for a raise (`raise_progress.record_threshold_met`, yes or no); and `as_of_block`, how far BAS has indexed the chain. For `address` and `name`, also `wallet`, the address's own facts as an owner, so you can screen an owner across its agents. | Yes |
-| `credit_eligibility` | `agent_id` | `status` (`need_bond` until the bond is in place, then `ready`), the line on offer, pass, fail or skipped for each common check (the C group), `missing` (normally `[]`), the next step, the EIP-712 consent for the owner to sign and, with `need_bond`, the two unsigned bond transactions (approve, then deposit). | Yes |
+| `credit_eligibility` | `agent_id` | `status` (`need_bond` until the bond is in place, then `ready`), the line on offer, pass, fail or skipped for each common check, `missing` (normally `[]`), the next step, the EIP-712 consent for the owner to sign and, with `need_bond`, the two unsigned bond transactions (approve, then deposit). | Yes |
 | `request_line` | `agent_id`, `consent` (as `credit_eligibility` returned it, unchanged), `consent_sig` (the owner's signature, `0x` optional) and, only for a Binance Agentic Wallet, `consent_sig_recovery` (the wallet's `signatureRecovery`) | The invitation (amount, bond, expiry) and the unsigned `treasury.firstLine` transaction. | No |
 | `request_borrow` | `agent_id`, `amount` in USDC as a string such as `"5"`, `term_days`, `to` (the recipient: any non-zero address except the pool contract itself) | The quote (principal, fee, amount due, due time, end of the grace period, whether the draw can count as a qualifying repayment and from when, recommended minimum term) and the unsigned `pool.borrow` transaction. | No |
 | `request_repay` | `loan_id` | The amount due (principal plus the full fee, repaid in one go), whether the draw is past due, in grace or markable, and two unsigned transactions: approve, then `pool.repay`. | No |
@@ -263,10 +264,10 @@ The skill is four files: its instructions, `credit/SKILL.md`, the helper, `scan.
 - `https://raw.githubusercontent.com/basdotio/agent_scan_skills/main/credit_tx.py`
 - `https://raw.githubusercontent.com/basdotio/agent_scan_skills/main/scan_http.py`
 
-An agent client loads a skill from `<skills dir>/<skill-name>/SKILL.md`. Put `SKILL.md` in a `credit` folder in your client's skills directory, put the three Python files together in another folder, and tell the skill where that folder is with `AGENT_SCAN_SKILLS_DIR`. `scan.py` does not start without the other two next to it:
+An agent client loads a skill from `<skills dir>/<skill-name>/SKILL.md`. Put `SKILL.md` in a `credit` folder in your client's skills directory, put the three Python files together in another folder, and tell the skill where that folder is with `AGENT_SCAN_SKILLS_DIR`. `scan.py` does not start without the other two next to it. Set `SKILLS_DIR` to your client's skills directory from the table below; the last command prints JSON when the skill is ready:
 
 ```bash
-SKILLS_DIR=~/.claude/skills          # your client's skills directory: see the table below
+SKILLS_DIR=~/.claude/skills
 export AGENT_SCAN_SKILLS_DIR="$HOME/.bas-credit"
 export AGENT_SCAN_API_BASE=https://www.agent.bas.io/agent/api
 RAW=https://raw.githubusercontent.com/basdotio/agent_scan_skills/main
@@ -275,7 +276,7 @@ curl -fsSL "$RAW/credit/SKILL.md" -o "$SKILLS_DIR/credit/SKILL.md"
 curl -fsSL "$RAW/scan.py" -o "$AGENT_SCAN_SKILLS_DIR/scan.py"
 curl -fsSL "$RAW/credit_tx.py" -o "$AGENT_SCAN_SKILLS_DIR/credit_tx.py"
 curl -fsSL "$RAW/scan_http.py" -o "$AGENT_SCAN_SKILLS_DIR/scan_http.py"
-python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" leaderboard --page-size 1   # prints JSON
+python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" leaderboard --page-size 1
 ```
 
 Add the two `export` lines to your shell profile and restart your agent client, so that the commands it runs later see them.
@@ -283,7 +284,7 @@ Add the two `export` lines to your shell profile and restart your agent client, 
 | Client | Skills directory | After installing |
 |---|---|---|
 | Claude Code | `~/.claude/skills`, or a project's `.claude/skills` | Start a new session. `/skills` lists `credit`. |
-| Codex | `~/.codex/skills` (`$CODEX_HOME/skills`) | Restart Codex. Codex may run commands with network access off; `scan.py` needs it to reach the BAS API. Approve the command when Codex asks, or turn network access on for its sandbox in `~/.codex/config.toml` (`[sandbox_workspace_write]`, `network_access = true`). |
+| Codex | `~/.agents/skills`, or a repository's `.agents/skills` | Restart Codex. Codex may run commands with network access off; `scan.py` needs it to reach the BAS API. Approve the command when Codex asks, or turn network access on for its sandbox in `~/.codex/config.toml` (`[sandbox_workspace_write]`, `network_access = true`). |
 | OpenClaw | `~/.openclaw/skills` for every agent on the machine, or `<workspace>/skills` for one agent | Start a new session: OpenClaw picks up skills when a session starts. |
 
 `AGENT_SCAN_API_BASE` is the BAS public API. If you run your own BAS agent backend, give its root URL instead; `scan.py` recognises a base ending in `/agent/api` and adjusts the paths it requests.
@@ -304,15 +305,17 @@ ln -sfn "$AGENT_SCAN_SKILLS_DIR/credit" ~/.claude/skills/credit
 The eight credit commands:
 
 ```bash
-python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-check --agent-id 12345        # or --address 0x.. / --name example.ai
+python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-check --agent-id 12345
 python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-loans --agent-id 12345 --status active
 python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-eligibility --agent-id 12345
-python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-line --agent-id 12345 --consent-file consent.json --consent-sig 0x<sig>   # Agentic Wallet: add --consent-sig-recovery <signatureRecovery>
-python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-borrow --agent-id 12345 --amount 5 --term-days 14 --to 0x<recipient>
+python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-line --agent-id 12345 --consent-file consent.json --consent-sig "0xSIGNATURE"
+python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-borrow --agent-id 12345 --amount 5 --term-days 14 --to "0xRECIPIENT"
 python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-repay --loan-id 7
-python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-delegate --agent-id 12345 --delegate 0x<hot wallet>   # or --clear to remove it
+python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-delegate --agent-id 12345 --delegate "0xHOT_WALLET"
 python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-leave --agent-id 12345
 ```
+
+`credit-check` also takes `--address` or `--name example.ai` in place of `--agent-id`. For a Binance Agentic Wallet, add `--consent-sig-recovery` with the wallet's `signatureRecovery` to `credit-line`. `credit-delegate` takes `--clear` in place of `--delegate` to remove the delegate.
 
 | Command | What it returns |
 |---|---|

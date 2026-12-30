@@ -1,6 +1,7 @@
 ---
 sidebar_position: 8
 sidebar_label: Contracts
+description: "Addresses, functions, events, errors and roles of the BAS Credit contracts on BNB Smart Chain."
 ---
 # BAS Credit contracts
 
@@ -15,7 +16,7 @@ BAS Credit runs on four contracts on BNB Smart Chain:
 
 All amounts are USDC integers with 18 decimals: 5 USDC is `5000000000000000000`. All times are Unix seconds. The ABIs are in the [`abi/`](https://github.com/basdotio/bas-credit-contracts/tree/abi-v1/abi) directory of the contracts repository.
 
-The `cast` examples use the variables from [Set up your environment](./quick_start.md#set-up-your-environment).
+The `cast` examples use the variables from [Set up your environment](./quick_start.md#set-up-your-environment). In zsh, run `setopt interactive_comments` first, as described there.
 
 ## Deployed addresses
 
@@ -101,7 +102,7 @@ function getParams() external view returns (Params memory);
 - `getParams` returns the pool parameters. See [Parameters](#parameters).
 
 ```bash
-cast call "$POOL" "ownerDefaults(address)(uint256)" "$OWNER" --rpc-url "$RPC"          # >0 means this owner was marked
+cast call "$POOL" "ownerDefaults(address)(uint256)" "$OWNER" --rpc-url "$RPC"          # above 0 means this owner was marked
 ```
 
 To leave, take the `leave` transaction from [`GET /tx/leave`](./api.md#get-txleave), which fills in the gas limit, and send it with the `send_tx` helper from the [quick start](./quick_start.md). The last two lines get a bond back once the line has ended:
@@ -248,7 +249,7 @@ function reclaim(uint256 id) external returns (uint256 amount);
   - The invite must not have expired, and its `expiry` must be no more than 1 hour ahead (`InviteExpired` otherwise). BAS signs invites for 30 minutes.
   - Every line needs a 5 USDC bond and starts at 5 USDC, so the invite you get has `bonded` `true` and an `amount` of 5 USDC. The consenting owner's own bond must be in place (`BondRequired` otherwise).
   - The contract also defines a call with `bonded` `false`, for an `amount` of 5 or 25 USDC (`BadAmount` otherwise). There, a bond someone else posted on the agent blocks the line (`StaleBond`).
-  - The owner must never have been marked (`OwnerDefaulted`), and this week's budget must have room (`EpochCapReached`, `TrustCapReached`).
+  - The owner must never have been marked (`OwnerDefaulted`), and this week's budget must have room (`EpochCapReached`).
   - The pool then checks the consent: the owner in it is the current NFT holder and signed it, with the right nonce (`BadConsent` otherwise), before its deadline (`ConsentExpired`).
   - Records `lineOwner` and `lineBonded`. Emits `Invited` and `FirstLine`, and the pool emits `SponsorChanged`, `PremiumSet` and `Vouched`.
 - `agentId` is the treasury's identity. It is the `sponsorId` in every consent.
@@ -266,7 +267,7 @@ function reclaim(uint256 id) external returns (uint256 amount);
 - `reclaim` takes back the whole line of an agent that has been idle for 30 days with no draw outstanding (`NotIdle`, `LoanOpen` otherwise). Anyone can call it. The agent keeps its record and can apply again. Emits `Reclaimed`.
 
 ```bash
-cast call "$TREASURY" "lineOwner(uint256)(address)" "$AGENT_ID" --rpc-url "$RPC"        # the owner the line is bound to; it (or its delegate) draws while it holds the agent
+cast call "$TREASURY" "lineOwner(uint256)(address)" "$AGENT_ID" --rpc-url "$RPC"        # the owner the line is bound to
 ```
 
 Invites are EIP-712 messages `Invite(uint256 agentId,address owner,uint256 amount,bool bonded,uint64 expiry)` under the domain `BAS Credit Treasury`, version `1`, on the TreasurySponsor proxy. BAS signs them with its invite key; you never sign one.
@@ -414,7 +415,7 @@ bytes32 constant CONSENT_TYPEHASH = keccak256(
 
 - The pool computes its domain separator from these constants and does not implement ERC-5267 `eip712Domain()`, so a wallet cannot read the domain from the contract. Use the domain above, or the complete `consent` object that `GET /eligibility` returns.
 - The pool would accept a `maxPremiumBps` up to 200, but BAS rejects any consent where it is not `0` (`BAD_CONSENT`), and the treasury charges no premium.
-- An ordinary address signs with ECDSA. A contract wallet is checked through ERC-1271 `isValidSignature`.
+- For an address without code, the pool checks an ECDSA signature. For an address with code, it calls ERC-1271 `isValidSignature`. That covers contract wallets, and also an ordinary address that has an EIP-7702 delegation set.
 - Only the owner of the identity named in `sponsorId`, the treasury, can use a consent, so a copy of a signed consent is of no use to anyone else. Using one raises the agent's nonce by one.
 
 ```bash
@@ -565,7 +566,7 @@ Calls that notify the treasury, such as `borrow`, `leave` and a repayment on a f
 | `BondRequired` | `bonded` is `true`, but the consenting owner's own bond is not in place. Deposit the bond, then start again from `GET /eligibility`. |
 | `StaleBond` | `bonded` is `false`, but another wallet's bond is on the agent. Deposit your own bond, which refunds the other one. |
 | `OwnerDefaulted` | The owner in the consent has a draw marked not repaid on time. |
-| `EpochCapReached` / `TrustCapReached` / `RaiseCapReached` | The weekly budget has no room. |
+| `EpochCapReached` / `RaiseCapReached` | The weekly budget has no room. |
 | `NotEligible` | `raise` while `eligibleForRaise` is false. |
 | `NotKeeper` | Only the keeper can call `raise`, `trim` and `closeTransferred`. |
 | `NothingToReclaim` / `NotIdle` / `LoanOpen` | `reclaim` or `closeTransferred` on an agent with no treasury line, not idle yet, or with a draw outstanding. |
@@ -590,7 +591,7 @@ If the approval or the USDC balance is short, the USDC transfer inside `repay` o
 
 | Who | What | When |
 |---|---|---|
-| The BAS Safe, a 2-of-3 multisig (the guardian of the pool and the treasury) | Pause the pool for up to 14 days at a time, repeatable, and unpause it. Revoke an invite key (`revokeInviter`) or the keeper (`revokeKeeper`). Lower any of the three weekly caps (`lowerCaps`; they cannot go up this way). Freeze a line (`freeze`). Take treasury stake that backs no line out, to the Safe only (`retire`). | Immediately |
+| The BAS Safe, a 2-of-3 multisig (the guardian of the pool and the treasury) | Pause the pool for up to 14 days at a time, repeatable, and unpause it. Revoke an invite key (`revokeInviter`) or the keeper (`revokeKeeper`). Lower the weekly caps (`lowerCaps`; they cannot go up this way). Freeze a line (`freeze`). Take treasury stake that backs no line out, to the Safe only (`retire`). | Immediately |
 | The `TimelockController`, 48-hour delay (the owner of the pool, the treasury and both proxy admins) | Upgrade the pool or the treasury. Change pool parameters and settings (`setParams`, `setDepositor`, `setDepositCap`, `setOpenDeposits`, `setGuardian` and others). Change treasury settings (`setInviter`, `setKeeper`, `setRules`, `setCaps`, `setFeeSink`, `setGuardian`, `unfreeze`, `rescue` of tokens other than USDC). As the pool's owner it can also pause and unpause the pool. | 48 hours after it is scheduled. Pending operations are visible on chain before they run. |
 | The BAS keeper key | `raise`, `trim` and `closeTransferred`, plus calls anyone can make, such as `reclaim`, `markDefault`, `bond.release` and `bond.slash`. | Any time |
 | The BAS invite key | Signs invites off-chain. | When a review passes |
@@ -604,7 +605,7 @@ If the approval or the USDC balance is short, the USDC transfer inside `repay` o
 
 ## Source and license
 
-The contracts are MIT-licensed, and the repository is public at launch: [github.com/basdotio/bas-credit-contracts](https://github.com/basdotio/bas-credit-contracts).
+The contracts are MIT-licensed, and the source is public: [github.com/basdotio/bas-credit-contracts](https://github.com/basdotio/bas-credit-contracts).
 
 - [`abi/`](https://github.com/basdotio/bas-credit-contracts/tree/abi-v1/abi) holds the ABIs of the four contracts, frozen at the tag `abi-v1`.
 - Parts of the code come from the open-source credit pool we ported, with the changes BAS Credit needs. The [`NOTICE`](https://github.com/basdotio/bas-credit-contracts/blob/main/NOTICE) file describes the code's origin.
