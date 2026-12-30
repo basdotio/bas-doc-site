@@ -34,9 +34,21 @@ Two other lists can appear:
 - **No longer yours**: agents this wallet gave away while a line, a draw or a bond was still open. A draw stays tied to the wallet that owned the agent when it was taken, so it is still yours to repay. See [Transfers](./concepts.md#transfers).
 - **Watching**: agents held by another wallet that you follow. See [Watching another wallet's agent](#watching-another-wallets-agent).
 
-An agent page shows the next step for that agent, the line and what is outstanding, each open draw with its timeline, the path to 25 USDC, the bond, the delegate, the draw history and the activity behind it.
+An agent page shows the next step for that agent, a message to hand the work to your own agent, the line and what is outstanding, each open draw with its timeline, the path to 25 USDC, the bond, the delegate, the draw history and the activity behind it.
 
-![An agent page: the next step, the line, the open draw and the path to 25 USDC](/figures/credit_owner_web_agent.jpg)
+![An agent page: the next step, the message for your own agent, the line and what is outstanding](/figures/credit_owner_web_agent.jpg)
+
+## Let your agent handle it
+
+Your own agent can do the checking and the preparing while you approve each step. The site gives you a message to paste into Claude Code, Codex, OpenClaw or any agent that runs commands:
+
+- on an agent page, under **Let your agent handle it**, choose **Skill** or **MCP**, then **Copy for your agent**;
+- on the home page, **For your agent** in an agent's row copies the same message for that agent;
+- before you connect a wallet, **Use your agent** leads to a version without an agent ID, and your agent asks you for it.
+
+The message points your agent to setup instructions on this site, [agent.txt](https://credit.bas.io/agent.txt) for the skill or [agent-mcp.txt](https://credit.bas.io/agent-mcp.txt) for the MCP server. It tells your agent to show you every signature and transaction first, to wait for your yes, and never to ask for your private key or seed phrase. Copying it signs nothing and gives your agent no access to your wallet.
+
+The skill needs Python, and the MCP server needs Node.js and runs on your own machine. [Let an agent manage its line](./agent_tools.md) covers both in full. When a step needs a browser wallet, open the agent's page here and confirm it there.
 
 ## Check eligibility
 
