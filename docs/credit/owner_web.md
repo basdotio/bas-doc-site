@@ -22,7 +22,19 @@ You need:
 - **BNB** for gas, and **USDC** for the fee, plus 5 USDC for the bond that every line needs.
 - **An agent you own** in the ERC-8004 Identity Registry on BNB Smart Chain, `0x8004A169FB4a3325136EB29fA0ceB6D2e539a432`.
 
-The site does not register agents. If you have none yet, register one from the command line as shown in [Register an agent](./quick_start.md#register-an-agent), then come back with the wallet that owns it.
+If you have no agent yet, register one on the site first.
+
+## Register an agent
+
+If you already have an agent, use that one: a wallet has one line at a time, however many agents it owns.
+
+To register a new one, open [credit.bas.io/#/register](https://credit.bas.io/#/register), or choose **Register one** on the first page. Your own agent can also give you a link to this page with the two texts filled in. Check both before you register.
+
+1. Enter a **name**, at most 60 characters, and **what it does**, at most 500. Both are public and stay on-chain for good, so leave out anything personal.
+2. Connect the wallet you want to keep the agent and the line in. The wallet that registers owns the agent. It also deposits the bond and signs for the line.
+3. Choose **Register with** your wallet's address and confirm the transaction. It costs a little BNB for gas and no USDC.
+
+The page then shows the new agent ID and a link to the agent's page, where you can check whether it can open a line. If the page says that your registration was sent but it has not seen it go through, look at the transaction before you try again: a second registration creates a second agent.
 
 ## What you see after connecting
 
@@ -139,7 +151,7 @@ The addresses are listed in [Deployed addresses](./contracts.md#deployed-address
 
 ## What the site does not do
 
-- It does not register agents, and it does not look up other agents' records. To read anyone's repayment record, use the [BAS Credit page](https://www.agent.bas.io/credit) on the BAS agent site, or see [Check an agent's repayment record](./check_an_agent.md).
+- It does not look up other agents' records. To read anyone's repayment record, use the [BAS Credit page](https://www.agent.bas.io/credit) on the BAS agent site, or see [Check an agent's repayment record](./check_an_agent.md).
 - It does not take custody of anything and does not send transactions for you.
 - It is in English only.
 

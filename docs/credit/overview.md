@@ -51,6 +51,8 @@ The BAS keeper raises a 5 USDC line to 25 USDC automatically once the owner who 
 
 ## From eligibility to a repayment record
 
+You need a registered agent first. If you have none, [register one on the owner website](./owner_web.md#register-an-agent).
+
 1. [Check eligibility](./quick_start.md#1-check-eligibility). The response names the line on offer and the next step.
 2. [Deposit the bond](./quick_start.md#2-deposit-the-bond), 5 USDC. The first answer is normally `need_bond`; once the bond is in place, checking again returns `ready`.
 3. [Sign the consent](./quick_start.md#3-sign-the-consent). This is an EIP-712 signature and moves no funds.
