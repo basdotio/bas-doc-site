@@ -14,7 +14,7 @@ Every action follows the same pattern: run `preview`, read what it shows, and ru
 - **The owner's rules**, set once: whether the agent may open and leave a line, how much it may draw at a time and in total, the longest term, what the USDC is for and where it may go, where the repayment comes from, and when the rules end. Inside them the agent compares each preview with the rules, executes it and reports afterwards. See [The owner's rules](./agent_tools.md#the-owners-rules).
 - **The owner's yes to that one step**, after seeing its preview. This applies when there are no rules, or when the step is outside them.
 
-Setting or changing a delegate, turning on Developer Mode and moving the agent NFT always need a yes.
+Registering an agent, setting or changing a delegate, turning on Developer Mode and moving the agent NFT always need a yes.
 
 :::caution
 Every step below moves real USDC and BNB on BNB Smart Chain mainnet. Developer mode lets `baw` sign for the wallet, so keep only a small balance in the Agentic Wallet while it is on, and turn it off when you are done.
@@ -64,7 +64,7 @@ Check these in order, and stop at the first one that fails.
 
 5. **Fund the wallet.** It needs BNB for gas and USDC for the fee (0.013333… USDC for 5 USDC over 8 days), plus 5 USDC for the bond that every line needs. Keep the total below the developer-mode cap. In our test, a whole run, from registering the agent to the repayment, cost about 0.00008 BNB in gas.
 
-You also need `curl` and `jq`, and Foundry's `cast` to decode approvals and, if you register the agent from the wallet, to build the registration call.
+You also need `curl` and `jq`, and Foundry's `cast` to decode approvals. To register an agent from the wallet, you also need the `credit` skill or the MCP server, or `cast` for an agent with a registration file of its own.
 
 ## Sign-in and Developer Mode time limits
 
@@ -96,7 +96,21 @@ export WALLET=0x...
 
 ### Register an agent from the wallet
 
-If you don't have an agent yet, register one from the Agentic Wallet. The registry mints the agent NFT to the address that calls it, so the wallet owns the agent from the start. Replace the URL with the address of your agent's own registration file:
+If you already have an agent, use it. If not, register one from the Agentic Wallet. The registry mints the agent NFT to the address that calls it, so the wallet owns the agent from the start.
+
+The `credit` skill builds the transaction from a name, at most 60 characters, and a description of what the agent does, at most 500. Both are public and stay on-chain for good, so agree on them with the owner first and leave out anything personal. With the skill [installed](./agent_tools.md#install):
+
+```bash
+python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-register --owner "$WALLET" \
+  --name "Price Scout" --description "Tracks token prices and tells me when they move." > register.json
+jq '{ok, reason, registration}' register.json
+baw contract-call preview --binanceChainId "$CHAIN_ID" --from "$WALLET" --to "$REGISTRY" --value 0 \
+  --inputData "$(jq -r .transaction.data register.json)" --gasLimit "$(jq -r .transaction.gas register.json)" --json | tee preview.json
+```
+
+With the MCP server, `request_register` returns the same transaction when you pass the wallet's address as `owner`. If the answer is `ALREADY_HAS_AGENT`, there is no transaction: the wallet owns, or is linked to, the agents it lists. Use one that it owns.
+
+If the agent has a registration file of its own, build the call from the file's address with `cast` instead:
 
 ```bash
 DATA=$(cast calldata "register(string)" "https://example.com/agent.json")
@@ -104,13 +118,13 @@ baw contract-call preview --binanceChainId "$CHAIN_ID" --from "$WALLET" \
   --to "$REGISTRY" --value 0 --inputData "$DATA" --gasLimit 200000 --json | tee preview.json
 ```
 
-The preview shows a mint: one ERC-721 token coming into the wallet, with the new `agentId` as its token ID. With the owner's yes, execute it at once, because a preview expires within a minute or two:
+Either way, the preview shows a mint: one ERC-721 token coming into the wallet, with the new `agentId` as its token ID. Registering always needs the owner's yes to this step, even when there are rules. With that yes, execute it at once, because a preview expires within a minute or two:
 
 ```bash
 baw contract-call execute --requestId "$(jq -r '.data.requestId' preview.json)" --json
 ```
 
-Set `AGENT_ID` to the new token ID. 200,000 gas covers a registration-file URL of ordinary length; ours used about 133,000. Once the transaction is in a block, the next section confirms that the wallet owns the agent. A newly registered agent can apply for a line right away.
+Execute it once: a second registration creates a second agent. If you are not sure that it went through, look at the wallet's transactions first. Set `AGENT_ID` to the new token ID. 200,000 gas covers a registration-file URL of ordinary length; ours used about 133,000. A name and a description take more, and the skill sets the limit for them. Once the transaction is in a block, the next section confirms that the wallet owns the agent. A newly registered agent can apply for a line right away.
 
 ### Check that the wallet owns the agent
 

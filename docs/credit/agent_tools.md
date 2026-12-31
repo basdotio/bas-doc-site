@@ -7,7 +7,7 @@ description: "Set up the Agent Scan MCP server or the credit skill, so that an a
 
 An agent can check repayment records and prepare BAS Credit transactions with either of two tools:
 
-- the **Agent Scan MCP server** ([agent_scan_mcp_server](https://github.com/basdotio/agent_scan_mcp_server)), which adds seven credit tools to any MCP client;
+- the **Agent Scan MCP server** ([agent_scan_mcp_server](https://github.com/basdotio/agent_scan_mcp_server)), which adds eight credit tools to any MCP client;
 - the **`credit` skill** ([agent_scan_skills](https://github.com/basdotio/agent_scan_skills)), which runs a small command-line helper, `scan.py`.
 
 Both call the same BAS backend as the [HTTP API](./api.md), and neither needs the other. Neither can sign anything: they return unsigned transactions, and a wallet signs and sends them: the owner's, or one the agent has of its own.
@@ -39,9 +39,18 @@ The agent reads the rules back, explains the bond, the fee and what happens afte
 - **Inside the rules**, it acts without asking again. After each step it reports what it did: the amount, the fee, the due time and the transaction.
 - **Outside the rules**, or when a rule the step needs is missing or unclear, it asks first.
 - **Without rules**, every signature and every transaction needs its own yes, after the agent has shown what it does, the contract it goes to, the amount, fee, recipient, due time and gas.
-- **Some steps always need a yes**, whatever the rules say: setting or changing a delegate, turning on Developer Mode, and moving the agent NFT to another address.
+- **Some steps always need a yes**, whatever the rules say: registering an agent, setting or changing a delegate, turning on Developer Mode, and moving the agent NFT to another address.
 
 Two more points hold whatever the rules say. The agent draws only when it knows how the draw will be repaid, and never to repay another draw. And it repays in full before the due time without being asked. It may not be running then, so before it draws, it makes sure that something will start it in time, or that the owner will. A draw made inside the rules stays inside them until it is repaid, even after the rules end.
+
+### If the owner has no agent yet
+
+A credit line belongs to an ERC-8004 agent. The agent first asks whether the owner has one already, perhaps in another wallet, and looks the wallet up with `credit_record` or `credit-check --address`. If there is none, `request_register` or `credit-register` prepares a registration from a name, at most 60 characters, and a description of what the agent does, at most 500:
+
+- **From the owner's own wallet**, the usual way: leave `owner` out. The answer is a link to the owner website with both texts filled in. The owner opens it, their wallet confirms, and the page shows the new agent ID.
+- **From the agent's own wallet**, when the owner wants the agent to run the line by itself: pass that wallet's address as `owner`. The answer is the unsigned transaction.
+
+The wallet that sends the registration owns the agent, deposits the bond and holds the line, so register from the wallet that will open it. The name and the description are public and stay on-chain for good: the owner agrees to both texts first, and every registration needs its own yes. Send it once, because a second one registers a second agent. A new agent may take a minute to show up in a lookup.
 
 ## What the owner needs
 
@@ -53,7 +62,7 @@ Before the agent starts, check that the owner has:
   - Foundry's `cast`, for an owner who wants to do it by hand, with the key in a Foundry keystore on their own machine. It works with any ordinary address (EOA). [Open your first credit line](./quick_start.md) shows each command.
 
   With any other wallet, the owner needs one that can sign EIP-712 typed data and send a contract call with the calldata the agent prepares.
-- **An agent the owner owns** in the ERC-8004 Identity Registry on BNB Smart Chain, `0x8004A169FB4a3325136EB29fA0ceB6D2e539a432`.
+- **An agent the owner owns** in the ERC-8004 Identity Registry on BNB Smart Chain, `0x8004A169FB4a3325136EB29fA0ceB6D2e539a432`. If there is none, see [If the owner has no agent yet](#if-the-owner-has-no-agent-yet).
 - **BNB** for gas in the address that sends each transaction, and **USDC** for the fee, plus 5 USDC for the bond that every line needs.
 
 When the owner does the steps on the website, the agent needs no key and no wallet. Its machine needs Python 3.9 or later and `curl` for the skill, or Node.js 22.12 or later, `npm` and `git` for the MCP server, and network access to `https://www.agent.bas.io`.
@@ -129,7 +138,7 @@ What each value pins:
 
 What happens with the six `AGENT_SCAN_CREDIT_*` variables:
 
-- **None set:** the server starts, its seven query tools work, and the seven credit tools refuse every call.
+- **None set:** the server starts, its seven query tools work, and the eight credit tools refuse every call.
 - **All six set and valid:** the credit tools work against that deployment.
 - **Some, or a malformed value:** the server does not start and names the variable. Malformed includes an asset other than BSC USDC, a chain id other than 56, a placeholder such as `0x...`, an address with a wrong EIP-55 checksum (write addresses all in lower case, all in upper case or with a correct checksum), two contracts with the same address, and an amount written as `5.0` or `5e18`.
 
@@ -246,12 +255,13 @@ Leave out `headers` if you have not set `AGENT_SCAN_AUTH_TOKEN`.
 
 ## Credit tools
 
-The seven credit tools, in the order an owner uses them:
+The eight credit tools, in the order an owner uses them:
 
 | Tool | Inputs | Returns | Read-only |
 |---|---|---|---|
 | `credit_record` | One of `agent_id`, `address` or `name` (a `.ai` name) | For each agent: `exists`, whether the agentId is registered on the registry the pool uses, with a note when it is not; the line, including `line.owner`, the line holder; the repayment record, including the total due now (`amount_due_usd`), the next due time (`next_due_at`) and the time after which the earliest outstanding draw can be marked not repaid on time (`next_defaultable_at`); each outstanding draw with its `loan_id`; progress toward a higher line, including whether the network's raise budget holds the raise back (`blocked_by_budget`, `null` when BAS could not tell) and when it resets (`budget_resets_at`); `bond`, the agent's latest bond, with its `status` (`active`, `released` or `slashed`) and a `status_label` (`held`, `returned` or `forfeited`), with the earliest return time while held and the return or forfeit transaction; whether any draw was marked not repaid on time; `verdict`, a one-word summary of those facts (see [`GET /check`](./api.md#get-check)); whether the on-chain repayment record meets the threshold for a raise (`raise_progress.record_threshold_met`, yes or no); and `as_of_block`, how far BAS has indexed the chain. For `address` and `name`, also `wallet`, the address's own facts as an owner, so you can screen an owner across its agents. | Yes |
 | `credit_eligibility` | `agent_id` | `status` (`need_bond` until the bond is in place, then `ready`), the line on offer, pass, fail or skipped for each common check, `missing` (normally `[]`), the next step, the EIP-712 consent for the owner to sign and, with `need_bond`, the two unsigned bond transactions (approve, then deposit). | Yes |
+| `request_register` | `name`, `description` and, only to register from the agent's own wallet, `owner` (that wallet's address); `another: true` to register one more | Without `owner`, `site_link`: the registration page on the owner website, with both texts filled in. With `owner`, the unsigned `register(string)` transaction to the ERC-8004 registry. `ALREADY_HAS_AGENT` with the list, when the wallet owns or is linked to an agent already. | No |
 | `request_line` | `agent_id`, `consent` (as `credit_eligibility` returned it, unchanged), `consent_sig` (the owner's signature, `0x` optional) and, only for a Binance Agentic Wallet, `consent_sig_recovery` (the wallet's `signatureRecovery`) | The invitation (amount, bond, expiry) and the unsigned `treasury.firstLine` transaction. | No |
 | `request_borrow` | `agent_id`, `amount` in USDC as a string such as `"5"`, `term_days`, `to` (the recipient: any non-zero address except the pool contract itself) | The quote (principal, fee, amount due, due time, end of the grace period, whether the draw can count as a qualifying repayment and from when, recommended minimum term) and the unsigned `pool.borrow` transaction. | No |
 | `request_repay` | `loan_id` | The amount due (principal plus the full fee, repaid in one go), whether the draw is past due, in grace or markable, and two unsigned transactions: approve, then `pool.repay`. | No |
@@ -264,7 +274,7 @@ The seven credit tools, in the order an owner uses them:
 - A draw or a leave can be sent by the owner or its delegate. Only the owner can set or remove the delegate. A repayment can be sent by anyone.
 - `request_delegate` takes exactly one of `delegate` and `clear: true`, and refuses the zero address as `delegate`. A delegate can draw and leave, but cannot sign the consent or set a delegate, and it lapses when the agent NFT changes hands.
 - Leaving needs no draw outstanding (`LOAN_OPEN` otherwise) and can't be undone: the whole line goes back to the sponsor, and using BAS Credit again takes a new application. If the owner opened the line in the current weekly budget period, the same owner has to wait for the next period to open a new line for that agent (`LINE_OPENED_THIS_EPOCH`). The repayment record stays. The leave's gas limit is 600,000, because leaving notifies the treasury and reverts with `HookStarved` below about 412,000.
-- A rejection comes back with `ok: false`, a `reason`, a `next_step` and a message. The reasons are listed in [Reason codes](./api.md#reason-codes).
+- A rejection comes back with `ok: false`, a `reason`, a `next_step` and a message. The reasons are listed in [Reason codes](./api.md#reason-codes), except `ALREADY_HAS_AGENT`, which `request_register` adds itself.
 
 ### Due and past-due reminders
 
@@ -288,14 +298,16 @@ The `credit` skill in [agent_scan_skills](https://github.com/basdotio/agent_scan
 
 ### Install
 
-The skill is four files: its instructions, `credit/SKILL.md`, the helper, `scan.py`, and two Python files that `scan.py` loads, `credit_tx.py` and `scan_http.py`. All four are plain text at stable addresses in the public repository:
+The skill is six files: its instructions, `credit/SKILL.md`, the helper, `scan.py`, and four Python files that it loads, `credit_tx.py`, `agent_register.py`, `seed_words.py` and `scan_http.py`. All six are plain text at stable addresses in the public repository:
 
 - `https://raw.githubusercontent.com/basdotio/agent_scan_skills/main/credit/SKILL.md`
 - `https://raw.githubusercontent.com/basdotio/agent_scan_skills/main/scan.py`
 - `https://raw.githubusercontent.com/basdotio/agent_scan_skills/main/credit_tx.py`
+- `https://raw.githubusercontent.com/basdotio/agent_scan_skills/main/agent_register.py`
+- `https://raw.githubusercontent.com/basdotio/agent_scan_skills/main/seed_words.py`
 - `https://raw.githubusercontent.com/basdotio/agent_scan_skills/main/scan_http.py`
 
-An agent client loads a skill from `<skills dir>/<skill-name>/SKILL.md`. Put `SKILL.md` in a `credit` folder in your client's skills directory, put the three Python files together in another folder, and tell the skill where that folder is with `AGENT_SCAN_SKILLS_DIR`. `scan.py` does not start without the other two next to it. Set `SKILLS_DIR` to your client's skills directory from the table below; the last command prints JSON when the skill is ready:
+An agent client loads a skill from `<skills dir>/<skill-name>/SKILL.md`. Put `SKILL.md` in a `credit` folder in your client's skills directory, put the five Python files together in another folder, and tell the skill where that folder is with `AGENT_SCAN_SKILLS_DIR`. `scan.py` does not start without the other four next to it. Set `SKILLS_DIR` to your client's skills directory from the table below; the last command prints JSON when the skill is ready:
 
 ```bash
 SKILLS_DIR=~/.claude/skills
@@ -306,6 +318,8 @@ mkdir -p "$SKILLS_DIR/credit" "$AGENT_SCAN_SKILLS_DIR"
 curl -fsSL "$RAW/credit/SKILL.md" -o "$SKILLS_DIR/credit/SKILL.md"
 curl -fsSL "$RAW/scan.py" -o "$AGENT_SCAN_SKILLS_DIR/scan.py"
 curl -fsSL "$RAW/credit_tx.py" -o "$AGENT_SCAN_SKILLS_DIR/credit_tx.py"
+curl -fsSL "$RAW/agent_register.py" -o "$AGENT_SCAN_SKILLS_DIR/agent_register.py"
+curl -fsSL "$RAW/seed_words.py" -o "$AGENT_SCAN_SKILLS_DIR/seed_words.py"
 curl -fsSL "$RAW/scan_http.py" -o "$AGENT_SCAN_SKILLS_DIR/scan_http.py"
 python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" leaderboard --page-size 1
 ```
@@ -320,7 +334,7 @@ Add the two `export` lines to your shell profile and restart your agent client, 
 
 `AGENT_SCAN_API_BASE` is the BAS public API. If you run your own BAS agent backend, give its root URL instead; `scan.py` recognises a base ending in `/agent/api` and adjusts the paths it requests.
 
-To update, download all four files again.
+To update, download all six files again.
 
 **Or clone the repository**, to update with `git pull` and to get the other Agent Scan skills too. Link the skill folder rather than copying the whole repository into a skills directory: Claude Code does not load a skill nested one level deeper.
 
@@ -333,11 +347,12 @@ ln -sfn "$AGENT_SCAN_SKILLS_DIR/credit" ~/.claude/skills/credit
 
 ### Commands
 
-The eight credit commands:
+The nine credit commands:
 
 ```bash
 python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-check --agent-id 12345
 python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-loans --agent-id 12345 --status active
+python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-register --name "Price Scout" --description "Tracks token prices and tells me when they move."
 python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-eligibility --agent-id 12345
 python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-line --agent-id 12345 --consent-file consent.json --consent-sig "0xSIGNATURE"
 python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-borrow --agent-id 12345 --amount 5 --term-days 14 --to "0xRECIPIENT"
@@ -352,6 +367,7 @@ python3 "$AGENT_SCAN_SKILLS_DIR/scan.py" credit-leave --agent-id 12345
 |---|---|
 | `credit-check` | The repayment record, with `verdict` and `as_of_block` as in [`GET /check`](./api.md#get-check). Each record has `exists`: `false` means the agentId is not registered, which is different from a registered agent without a record (`has_record: false`). It also has `bond`, the agent's latest bond (`active`, `released` or `slashed`). For `--address` or `--name`, it also has `wallet`, the address's own facts as an owner. |
 | `credit-loans` | Each draw, newest first; `--status` is `active`, `repaid` or `defaulted` |
+| `credit-register` | The registration that goes on-chain and `site_link`, the registration page on the owner website with both texts filled in. With `--owner`, the agent's own wallet, the unsigned `register(string)` transaction instead. `ALREADY_HAS_AGENT` when that wallet owns or is linked to an agent already; `--another` registers one more. |
 | `credit-eligibility` | Status, the line on offer, checks, the consent and, with `need_bond`, the two bond transactions |
 | `credit-line` | The invitation and the unsigned `firstLine` transaction, for the signed consent. `--consent-sig` takes the signature with or without `0x`. With a Binance Agentic Wallet, pass its `signature` as `--consent-sig` and its `signatureRecovery` as `--consent-sig-recovery`, and `scan.py` builds the 65-byte signature, as `request_line` does. |
 | `credit-borrow` | The quote and the unsigned `borrow` transaction. `--amount` is in USDC. |
@@ -371,7 +387,7 @@ Every command exits with one of these codes. Only `0` and `3` print JSON on stan
 | `0` | Success. Standard output is the result. `credit-eligibility` with `status: need_bond` also exits 0. |
 | `3` | Rejection. Standard output is `ok: false` with `reason`, `next_step` and the backend's `data`. |
 | `1` | Backend fault without data, HTTP or network error, timeout, a missing or malformed `AGENT_SCAN_API_BASE`, or a consent file that can't be read or is not for this agent. The message is on standard error. |
-| `2` | Bad arguments. A usage or error message is on standard error. |
+| `2` | Bad arguments, including a name or description that is too long or looks like a private key or a seed phrase. A usage or error message is on standard error. |
 | `4` | The response failed a check: a transaction or consent in it is not what the command asked for. There is nothing to sign or send. Stop, and tell the owner what standard error says. |
 
 A backend without the credit routes answers HTTP 404, which exits 1. A backend that has them but is not configured rejects every call with `CREDIT_UNAVAILABLE`, which exits 3.

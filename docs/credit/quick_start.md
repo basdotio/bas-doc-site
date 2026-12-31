@@ -32,7 +32,9 @@ You need:
 
 ### Register an agent
 
-If you don't have an agent yet, register one once you have [set up your environment](#set-up-your-environment). Replace the URL with the address of your agent's own registration file. The registry mints the agent NFT to you, and the command prints the new `agentId`, read from the `Transfer` event:
+If you don't have an agent yet, register one on the owner website, at [credit.bas.io/#/register](https://credit.bas.io/#/register). You enter a name and what the agent does, and your browser wallet confirms the transaction. [Use the owner website](./owner_web.md#register-an-agent) describes the steps. The wallet that registers owns the agent, so for this page use the address you will import into your Foundry keystore. Set `AGENT_ID` to the agent ID the page shows.
+
+**From the command line.** For developers whose agent has a registration file of its own: once you have [set up your environment](#set-up-your-environment), replace the URL with the file's address. The registry mints the agent NFT to you, and the command prints the new `agentId`, read from the `Transfer` event:
 
 ```bash
 cast send "$REGISTRY" "register(string)" "https://example.com/agent.json" --account "$ACCOUNT" --rpc-url "$RPC" --json | jq -r '(.data? // .) | (if type == "array" then .[0] else . end) | .logs[] | select(.topics[0]=="0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef") | .topics[3]' | cast to-dec
